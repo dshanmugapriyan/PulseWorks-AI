@@ -16,6 +16,12 @@ npm run dev:backend
 Helmet security headers, accepts JSON request bodies up to 100 KB, restricts
 browser origins to the configured allowlist, and returns consistent JSON errors.
 
+Task images are optional, limited to 5 MB, and accepted as JPEG, PNG, GIF, or
+WebP. Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and
+`CLOUDINARY_API_SECRET` on the backend. Attachment submissions are uploaded to
+Cloudinary over HTTPS, and the resulting secure URL is saved as `attachmentUrl`
+on the MongoDB task. The Vite development server proxies `/api` to port 3001.
+
 ## Routes
 
 - `GET /api/health`

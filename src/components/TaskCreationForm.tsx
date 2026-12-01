@@ -18,10 +18,12 @@ import {
 interface TaskCreationFormProps {
   open: boolean;
   onClose: () => void;
-  onCreateTask: (payload: ValidatedTaskPayload) => void;
+  onCreateTask: (payload: ValidatedTaskPayload & { attachmentUrl?: string }) => void;
 }
 
 const TOKEN_PRESETS = [4096, 16384, 32768, 65536, 128000] as const;
+const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 function createInitialDraft(): TaskCreationInput {
   return {
@@ -44,17 +46,21 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
   const [touched, setTouched] = useState<Partial<Record<TaskFormField, boolean>>>({});
   const [errors, setErrors] = useState<TaskFieldErrors>({});
   const [submittedOnce, setSubmittedOnce] = useState(false);
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !isSubmitting) {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, isSubmitting]);
 
   if (!open) {
     return null;
@@ -67,9 +73,14 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
     setTouched({});
     setErrors({});
     setSubmittedOnce(false);
+    setAttachment(null);
+    setAttachmentError(null);
+    setSubmitError(null);
+    setIsSubmitting(false);
   };
 
   const handleClose = () => {
+    if (isSubmitting) return;
     resetForm();
     onClose();
   };
@@ -146,16 +157,44 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
     updateField('tags', nextTags);
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
     setSubmittedOnce(true);
+    setSubmitError(null);
     const result = runValidation(draft, touched, true);
     if (!result.success) {
       return;
     }
-    onCreateTask(result.data);
-    resetForm();
-    onClose();
+    setIsSubmitting(true);
+    try {
+      if (attachment) {
+        const formData = new FormData();
+        formData.append('task', JSON.stringify(result.data));
+        formData.append('attachment', attachment);
+        const response = await fetch('/api/tasks', { method: 'POST', body: formData });
+        const responseBody = await response.json();
+        if (!response.ok) {
+          throw new Error(responseBody.error?.message ?? 'Unable to save the task attachment.');
+        }
+        const attachmentUrl = responseBody.data?.attachmentUrl;
+        if (
+          typeof attachmentUrl !== 'string' ||
+          !attachmentUrl.startsWith('https://res.cloudinary.com/')
+        ) {
+          throw new Error('The API did not return a valid secure attachment URL.');
+        }
+        onCreateTask({ ...result.data, attachmentUrl });
+      } else {
+        onCreateTask(result.data);
+      }
+      resetForm();
+      onClose();
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Unable to create the task.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const requiresApprovalGuard =
@@ -215,6 +254,11 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
                   <li key={field}>{message}</li>
                 ))}
               </ul>
+            </div>
+          )}
+          {submitError && (
+            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/50 p-3.5 text-xs text-rose-200">
+              {submitError}
             </div>
           )}
 
@@ -437,6 +481,7 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
               </label>
               <span className="font-mono text-[11px] text-slate-400">{draft.tags.length}/5 tags</span>
             </div>
+
             <div className="flex gap-2">
               <input
                 id="task-tag-input"
@@ -489,6 +534,46 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
             )}
           </div>
 
+          <div>
+            <label htmlFor="task-attachment" className="mb-1.5 block text-sm font-medium text-slate-200">
+              Image attachment <span className="text-xs font-normal text-slate-400">(optional, max 5 MB)</span>
+            </label>
+            <input
+              id="task-attachment"
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              aria-describedby={attachmentError ? 'task-attachment-error' : 'task-attachment-help'}
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                setAttachmentError(null);
+                setSubmitError(null);
+                if (file && !ALLOWED_ATTACHMENT_TYPES.includes(file.type)) {
+                  setAttachment(null);
+                  setAttachmentError('Choose a JPEG, PNG, GIF, or WebP image.');
+                  event.target.value = '';
+                  return;
+                }
+                if (file && file.size > MAX_ATTACHMENT_SIZE) {
+                  setAttachment(null);
+                  setAttachmentError('Image attachments must be 5 MB or smaller.');
+                  event.target.value = '';
+                  return;
+                }
+                setAttachment(file);
+              }}
+              className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-medium file:text-slate-200 hover:file:bg-slate-700"
+            />
+            <p id="task-attachment-help" className="mt-1.5 text-xs text-slate-500">
+              Stored securely in Cloudinary; the HTTPS image URL is saved with the task.
+            </p>
+            {attachment && <p className="mt-1 text-xs text-cyan-300">{attachment.name}</p>}
+            {attachmentError && (
+              <p id="task-attachment-error" className="mt-1.5 text-xs text-rose-400">
+                {attachmentError}
+              </p>
+            )}
+          </div>
+
           {/* Human Approval Gate */}
           <div
             className={`rounded-xl border p-3.5 transition ${
@@ -534,10 +619,11 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
             </button>
             <button
               type="submit"
+              disabled={isSubmitting}
               className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm shadow-cyan-500/25 transition hover:bg-cyan-300"
             >
               <Plus className="h-4 w-4" />
-              Dispatch Task
+              {isSubmitting ? 'Uploading…' : 'Dispatch Task'}
             </button>
           </div>
         </form>

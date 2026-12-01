@@ -34,6 +34,21 @@ export function TaskCard({ task }: TaskCardProps) {
         </span>
       </div>
       <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-400">{task.description}</p>
+      {task.attachmentUrl && (
+        <a
+          href={task.attachmentUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-3 inline-flex items-center gap-2 text-xs text-cyan-300 hover:text-cyan-200"
+        >
+          <img
+            src={task.attachmentUrl}
+            alt=""
+            className="h-10 w-10 rounded-md border border-slate-700 object-cover"
+          />
+          View attachment
+        </a>
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-800 pt-3 text-xs">
         <span className={`font-medium capitalize ${PRIORITY_STYLES[task.priority]}`}>
           {task.priority} priority

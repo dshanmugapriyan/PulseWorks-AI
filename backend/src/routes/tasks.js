@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
 import mongoose from 'mongoose';
+import { v2 as cloudinary } from 'cloudinary';
 import { Task } from '../models/Task.js';
 import {
   createTaskSchema,
@@ -9,6 +11,66 @@ import {
 } from '../validation.js';
 
 export const taskRouter = Router();
+
+const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
+const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+
+const parseTaskAttachment = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ATTACHMENT_SIZE, files: 1, fields: 1, fieldSize: 100 * 1024, parts: 2 },
+  fileFilter(_req, file, callback) {
+    if (!allowedImageTypes.has(file.mimetype)) {
+      const error = new Error('Only JPEG, PNG, GIF, or WebP images are allowed.');
+      error.code = 'INVALID_IMAGE_TYPE';
+      callback(error);
+      return;
+    }
+    callback(null, true);
+  },
+}).single('attachment');
+
+function isSupportedImage(buffer) {
+  return (
+    (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) ||
+    (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+    buffer.subarray(0, 6).toString('ascii').match(/^GIF8[79]a$/) !== null ||
+    (buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP')
+  );
+}
+
+function uploadImage(buffer) {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
+  if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
+    const error = new Error('Cloudinary is not configured on the API server.');
+    error.code = 'CLOUDINARY_NOT_CONFIGURED';
+    throw error;
+  }
+
+  cloudinary.config({
+    cloud_name: CLOUDINARY_CLOUD_NAME,
+    api_key: CLOUDINARY_API_KEY,
+    api_secret: CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+
+  return new Promise((resolve, reject) => {
+    cloudinary.uploader.upload_stream(
+      { folder: 'pulseworks/tasks', resource_type: 'image' },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        if (!result?.secure_url?.startsWith('https://res.cloudinary.com/')) {
+          reject(new Error('Cloudinary did not return a secure image URL.'));
+          return;
+        }
+        resolve(result.secure_url);
+      },
+    ).end(buffer);
+  });
+}
 
 function serializeTask(task) {
   return {
@@ -21,6 +83,7 @@ function serializeTask(task) {
     agentPipeline: task.agentPipeline,
     maxTokens: task.maxTokens,
     dueDate: task.dueDate,
+    attachmentUrl: task.attachmentUrl,
     tags: task.tags,
     requireHumanApproval: task.requireHumanApproval,
     progress: task.progress,
@@ -43,8 +106,33 @@ taskRouter.get('/', async (req, res) => {
   res.json({ data: tasks.map(serializeTask) });
 });
 
-taskRouter.post('/', async (req, res) => {
-  const payload = createTaskSchema.parse(req.body);
+taskRouter.post('/', parseTaskAttachment, async (req, res) => {
+  let body = req.body;
+  if (req.is('multipart/form-data')) {
+    if (typeof req.body.task !== 'string') {
+      const error = new Error('Multipart task requests must include a JSON task field.');
+      error.code = 'INVALID_TASK_PAYLOAD';
+      throw error;
+    }
+    try {
+      body = JSON.parse(req.body.task);
+    } catch {
+      const error = new Error('The task field must contain valid JSON.');
+      error.code = 'INVALID_TASK_PAYLOAD';
+      throw error;
+    }
+  }
+
+  const payload = createTaskSchema.parse(body);
+  if (req.file) {
+    if (!isSupportedImage(req.file.buffer)) {
+      const error = new Error('The uploaded file content is not a supported image.');
+      error.code = 'INVALID_IMAGE_CONTENT';
+      throw error;
+    }
+    payload.attachmentUrl = await uploadImage(req.file.buffer);
+  }
+
   const task = await Task.create(payload);
   res.status(201).json({ data: serializeTask(task) });
 });

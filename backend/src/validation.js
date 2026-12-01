@@ -28,6 +28,18 @@ const taskFields = {
   agentPipeline: z.enum(['Orchestrator', 'CodeSynth', 'DataPulse', 'SentinelQA']),
   maxTokens: z.number().int().min(256).max(128000),
   dueDate: isoDate,
+  attachmentUrl: z
+    .string()
+    .url()
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com';
+      } catch {
+        return false;
+      }
+    }, 'Attachment must use a secure Cloudinary URL.')
+    .optional(),
   tags: z
     .array(z.string().trim().toLowerCase().min(2).max(20).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/))
     .min(1)

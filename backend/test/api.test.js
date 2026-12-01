@@ -43,5 +43,46 @@ describe('API middleware', () => {
     await expect(jsonResponse.json()).resolves.toMatchObject({
       error: { code: 'INVALID_JSON' },
     });
+
+  });
+
+  it('rejects unsupported, invalid, and oversized task image attachments', async () => {
+    const task = {
+      title: 'Attach task image',
+      description: 'Store a visual reference alongside this task.',
+      priority: 'medium',
+      category: 'automation',
+      agentPipeline: 'Orchestrator',
+      maxTokens: 4096,
+      dueDate: new Date().toISOString().slice(0, 10),
+      tags: ['images'],
+      requireHumanApproval: false,
+    };
+    const submit = async (file, filename) => {
+      const form = new FormData();
+      form.append('task', JSON.stringify(task));
+      form.append('attachment', file, filename);
+      return fetch(`${apiUrl}/api/tasks`, { method: 'POST', body: form });
+    };
+
+    const unsupported = await submit(new Blob(['not an image'], { type: 'application/pdf' }), 'file.pdf');
+    const invalidContent = await submit(new Blob(['not an image'], { type: 'image/png' }), 'file.png');
+    const oversized = await submit(
+      new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: 'image/png' }),
+      'large.png',
+    );
+
+    expect(unsupported.status).toBe(400);
+    await expect(unsupported.json()).resolves.toMatchObject({
+      error: { code: 'INVALID_IMAGE_TYPE' },
+    });
+    expect(invalidContent.status).toBe(400);
+    await expect(invalidContent.json()).resolves.toMatchObject({
+      error: { code: 'INVALID_IMAGE_CONTENT' },
+    });
+    expect(oversized.status).toBe(413);
+    await expect(oversized.json()).resolves.toMatchObject({
+      error: { code: 'ATTACHMENT_TOO_LARGE' },
+    });
   });
 });

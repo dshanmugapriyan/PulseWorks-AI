@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { SystemBannerEngine } from '../lib/systemBannerEngine';
 
@@ -48,6 +48,10 @@ describe('PulseWorks AI Dashboard', () => {
     window.localStorage.clear();
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('renders system banner, navbar, sidebar, and initial task cards', () => {
     render(<App />);
 
@@ -67,8 +71,15 @@ describe('PulseWorks AI Dashboard', () => {
     expect(screen.queryByText('Synthesize multi-region telemetry digest')).not.toBeInTheDocument();
   });
 
-  it('enforces strict Zod validation in TaskCreationForm and dispatches valid tasks', async () => {
+  it('validates tasks and uploads image attachments before dispatching', async () => {
     const user = userEvent.setup();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: { attachmentUrl: 'https://res.cloudinary.com/demo/image/upload/task.png' },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: /new task/i }));
@@ -90,10 +101,29 @@ describe('PulseWorks AI Dashboard', () => {
     const tagInput = within(dialog).getByLabelText(/routing tags/i);
     await user.type(tagInput, 'otel-trace{Enter}');
 
+    const attachmentInput = within(dialog).getByLabelText(/image attachment/i);
+    await user.upload(
+      attachmentInput,
+      new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'too-large.png', { type: 'image/png' }),
+    );
+    expect(within(dialog).getByText(/Image attachments must be 5 MB or smaller/i)).toBeInTheDocument();
+
+    await user.upload(
+      attachmentInput,
+      new File(['image'], 'reference.png', { type: 'image/png' }),
+    );
     await user.click(within(dialog).getByRole('button', { name: /dispatch task/i }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Deploy telemetry trace collector')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /view attachment/i })).toHaveAttribute(
+      'href',
+      'https://res.cloudinary.com/demo/image/upload/task.png',
+    );
+    const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/tasks');
+    expect(options.method).toBe('POST');
+    expect((options.body as FormData).get('attachment')).toBeInstanceOf(File);
     expect(
       within(screen.getByRole('region', { name: /system status banner/i })).getByText(
         'Task added to queue',

@@ -23,6 +23,13 @@ const taskSchema = new mongoose.Schema(
     },
     maxTokens: { type: Number, min: 256, max: 128000, required: true },
     dueDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+    attachmentUrl: {
+      type: String,
+      validate: {
+        validator: (url) => url === undefined || /^https:\/\/res\.cloudinary\.com\//.test(url),
+        message: 'Task attachments must use a secure Cloudinary URL.',
+      },
+    },
     tags: {
       type: [{ type: String, trim: true, lowercase: true, minlength: 2, maxlength: 20 }],
       validate: [

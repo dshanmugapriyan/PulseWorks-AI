@@ -23,6 +23,33 @@ export function errorHandler(error, _req, res, next) {
     return;
   }
 
+  if (error.code === 'LIMIT_FILE_SIZE') {
+    res.status(413).json({
+      error: { code: 'ATTACHMENT_TOO_LARGE', message: 'Image attachments must be 5 MB or smaller.' },
+    });
+    return;
+  }
+
+  if (error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE') {
+    res.status(400).json({ error: { code: 'INVALID_ATTACHMENT', message: 'Upload one image attachment at most.' } });
+    return;
+  }
+
+  if (error.code === 'INVALID_IMAGE_TYPE' || error.code === 'INVALID_IMAGE_CONTENT') {
+    res.status(400).json({ error: { code: error.code, message: error.message } });
+    return;
+  }
+
+  if (error.code === 'INVALID_TASK_PAYLOAD') {
+    res.status(400).json({ error: { code: error.code, message: error.message } });
+    return;
+  }
+
+  if (error.code === 'CLOUDINARY_NOT_CONFIGURED') {
+    res.status(503).json({ error: { code: error.code, message: error.message } });
+    return;
+  }
+
   if (error.type === 'entity.parse.failed') {
     res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Request body must contain valid JSON.' } });
     return;

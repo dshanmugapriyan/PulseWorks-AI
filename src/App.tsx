@@ -12,6 +12,8 @@ import { SystemBannerEngine } from './lib/systemBannerEngine';
 import type { ValidatedTaskPayload } from './schemas/taskSchema';
 import type { SidebarFilter, TaskItem, WorkspacePage } from './types/task';
 
+type TaskCreationPayload = ValidatedTaskPayload & { attachmentUrl?: string };
+
 function getWorkspacePage(): WorkspacePage {
   const page = window.location.hash.slice(2);
   return page === 'analytics' || page === 'settings' ? page : 'tasks';
@@ -60,7 +62,7 @@ export function App() {
     setMobileSidebarOpen(false);
   };
 
-  const handleCreateTask = (payload: ValidatedTaskPayload) => {
+  const handleCreateTask = (payload: TaskCreationPayload) => {
     const newTask: TaskItem = {
       id: `PW-${1042 + tasks.length}`,
       ...payload,

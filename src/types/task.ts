@@ -13,6 +13,7 @@ export interface TaskItem {
   agentPipeline: AgentPipeline;
   maxTokens: number;
   dueDate: string;
+  attachmentUrl?: string;
   tags: string[];
   requireHumanApproval: boolean;
   progress: number;

@@ -29,6 +29,27 @@ describe('backend request validation', () => {
     expect(result).not.toHaveProperty('unexpected');
   });
 
+  it('only accepts secure Cloudinary attachment URLs', () => {
+    expect(
+      createTaskSchema.safeParse({
+        ...taskPayload,
+        attachmentUrl: 'https://res.cloudinary.com/demo/image/upload/task.png',
+      }).success,
+    ).toBe(true);
+    expect(
+      createTaskSchema.safeParse({
+        ...taskPayload,
+        attachmentUrl: 'http://res.cloudinary.com/demo/image/upload/task.png',
+      }).success,
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({
+        ...taskPayload,
+        attachmentUrl: 'https://example.com/task.png',
+      }).success,
+    ).toBe(false);
+  });
+
   it('rejects unsafe task text and critical tasks without approval', () => {
     expect(createTaskSchema.safeParse({ ...taskPayload, title: '<script>run</script>' }).success).toBe(false);
     expect(
