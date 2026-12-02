@@ -172,7 +172,11 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
         const formData = new FormData();
         formData.append('task', JSON.stringify(result.data));
         formData.append('attachment', attachment);
-        const response = await fetch('/api/tasks', { method: 'POST', body: formData });
+        const response = await fetch('/api/tasks', {
+          method: 'POST',
+          credentials: 'include',
+          body: formData,
+        });
         const responseBody = await response.json();
         if (!response.ok) {
           throw new Error(responseBody.error?.message ?? 'Unable to save the task attachment.');

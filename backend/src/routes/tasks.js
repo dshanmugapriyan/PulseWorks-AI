@@ -3,6 +3,7 @@ import multer from 'multer';
 import mongoose from 'mongoose';
 import { v2 as cloudinary } from 'cloudinary';
 import { Task } from '../models/Task.js';
+import { requireAuth } from '../middleware/auth.js';
 import {
   createTaskSchema,
   taskListQuerySchema,
@@ -11,6 +12,7 @@ import {
 } from '../validation.js';
 
 export const taskRouter = Router();
+taskRouter.use(requireAuth);
 
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);

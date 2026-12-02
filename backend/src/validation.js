@@ -86,6 +86,23 @@ export const createUserSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+const passwordSchema = z.string().min(12).max(128);
+
+export const registerUserSchema = z.object({
+  name: plainText(2, 80, 'Name'),
+  email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
+  password: passwordSchema,
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
+  password: z.string().min(1).max(128),
+});
+
+export const adminCreateUserSchema = createUserSchema.extend({
+  password: passwordSchema,
+});
+
 export const updateUserSchema = createUserSchema.partial();
 
 export const taskListQuerySchema = z.object({

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnalyticsPage } from './components/AnalyticsPage';
+import { AuthPage, type AuthUser } from './components/AuthPage';
 import { Navbar } from './components/Navbar';
 import { SettingsPage } from './components/SettingsPage';
 import { Sidebar } from './components/Sidebar';
@@ -34,6 +35,36 @@ export function App() {
   const [activeFilter, setActiveFilter] = useState<SidebarFilter>('all');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(async (response) => {
+        if (response.status === 401) return null;
+        const body = await response.json();
+        if (!response.ok) {
+          throw new Error(body.error?.message ?? 'Unable to verify your session.');
+        }
+        return body.data as AuthUser;
+      })
+      .then((authenticatedUser) => {
+        if (active) setUser(authenticatedUser);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setAuthError(error instanceof Error ? error.message : 'Unable to verify your session.');
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const counts = useMemo(
     () => ({
@@ -82,6 +113,38 @@ export function App() {
     });
   };
 
+  const handleLogout = async () => {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      if (!response.ok) throw new Error('Unable to sign out. Please try again.');
+      setAuthError('');
+      setUser(null);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Unable to sign out.');
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Checking your session...
+      </main>
+    );
+  }
+
+  if (!user) {
+    if (authError) {
+      return (
+        <main className="flex min-h-screen items-center justify-center px-4">
+          <div role="alert" className="max-w-md rounded-xl border border-rose-500/40 bg-rose-950/50 p-5 text-sm text-rose-200">
+            {authError}
+          </div>
+        </main>
+      );
+    }
+    return <AuthPage onAuthenticated={setUser} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <SystemBanner engine={bannerEngine} />
@@ -89,6 +152,8 @@ export function App() {
         onOpenSidebar={() => setMobileSidebarOpen(true)}
         onOpenCreateModal={() => setCreateModalOpen(true)}
         showCreateTaskButton={activePage === 'tasks'}
+        user={user}
+        onLogout={handleLogout}
       />
 
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-7xl">

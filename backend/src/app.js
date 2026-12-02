@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { taskRouter } from './routes/tasks.js';
 import { userRouter } from './routes/users.js';
+import { authRouter } from './routes/auth.js';
 
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
   .split(',')
@@ -25,6 +26,7 @@ app.use(
       error.code = 'CORS_ORIGIN_DENIED';
       callback(error);
     },
+    credentials: true,
   }),
 );
 app.use(express.json({ limit: '100kb', strict: true }));
@@ -32,6 +34,7 @@ app.use(express.json({ limit: '100kb', strict: true }));
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
+app.use('/api/auth', authRouter);
 app.use('/api/tasks', taskRouter);
 app.use('/api/users', userRouter);
 app.use(notFoundHandler);

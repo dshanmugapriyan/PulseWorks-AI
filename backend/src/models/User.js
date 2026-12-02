@@ -11,6 +11,7 @@ const userSchema = new mongoose.Schema(
       maxlength: 254,
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     },
+    passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ['admin', 'member'], default: 'member', required: true },
     isActive: { type: Boolean, default: true, required: true },
   },

@@ -1,9 +1,12 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
-import { createUserSchema, updateUserSchema } from '../validation.js';
+import { adminCreateUserSchema, updateUserSchema } from '../validation.js';
+import { hashPassword } from '../auth.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
 
 export const userRouter = Router();
+userRouter.use(requireAuth, requireAdmin);
 
 function serializeUser(user) {
   return {
@@ -31,8 +34,14 @@ userRouter.get('/', async (_req, res) => {
 });
 
 userRouter.post('/', async (req, res) => {
-  const payload = createUserSchema.parse(req.body);
-  const user = await User.create(payload);
+  const payload = adminCreateUserSchema.parse(req.body);
+  const user = await User.create({
+    name: payload.name,
+    email: payload.email,
+    role: payload.role,
+    isActive: payload.isActive,
+    passwordHash: await hashPassword(payload.password),
+  });
   res.status(201).json({ data: serializeUser(user) });
 });
 
@@ -51,6 +60,12 @@ userRouter.patch('/:id', parseId, async (req, res) => {
     res.status(400).json({ error: { code: 'EMPTY_UPDATE', message: 'Provide at least one supported field.' } });
     return;
   }
+  if (req.user._id.equals(req.params.id) && (changes.role === 'member' || changes.isActive === false)) {
+    res.status(400).json({
+      error: { code: 'SELF_LOCKOUT', message: 'Administrators cannot disable or demote their own account.' },
+    });
+    return;
+  }
 
   const user = await User.findByIdAndUpdate(req.params.id, changes, {
     new: true,
@@ -65,6 +80,12 @@ userRouter.patch('/:id', parseId, async (req, res) => {
 });
 
 userRouter.delete('/:id', parseId, async (req, res) => {
+  if (req.user._id.equals(req.params.id)) {
+    res.status(400).json({
+      error: { code: 'SELF_LOCKOUT', message: 'Administrators cannot delete their own account.' },
+    });
+    return;
+  }
   const user = await User.findByIdAndDelete(req.params.id);
   if (!user) {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'User not found.' } });

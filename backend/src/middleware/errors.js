@@ -23,6 +23,11 @@ export function errorHandler(error, _req, res, next) {
     return;
   }
 
+  if (error.code === 'AUTH_NOT_CONFIGURED') {
+    res.status(503).json({ error: { code: error.code, message: error.message } });
+    return;
+  }
+
   if (error.code === 'LIMIT_FILE_SIZE') {
     res.status(413).json({
       error: { code: 'ATTACHMENT_TOO_LARGE', message: 'Image attachments must be 5 MB or smaller.' },

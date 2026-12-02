@@ -30,16 +30,26 @@ describe('workspace pages', () => {
 
   it('navigates between Tasks, Analytics, and Settings and loads public metrics', async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockResolvedValue(apiResponse(validMetrics));
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/api/auth/me'
+          ? apiResponse({
+              data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+            })
+          : apiResponse(validMetrics),
+      ),
+    );
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
-    await user.click(screen.getByRole('link', { name: 'Analytics' }));
+    await user.click(await screen.findByRole('link', { name: 'Analytics' }));
     expect(await screen.findByText('Repository health')).toBeInTheDocument();
     expect(await screen.findByText('dshanmugapriyan/PulseWorks-AI')).toBeInTheDocument();
     expect(screen.getByText('7')).toBeInTheDocument();
 
-    const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, options] = fetchMock.mock.calls.find(
+      ([calledUrl]) => calledUrl === 'https://api.github.com/repos/dshanmugapriyan/PulseWorks-AI',
+    ) as [string, RequestInit];
     expect(url).toBe('https://api.github.com/repos/dshanmugapriyan/PulseWorks-AI');
     expect(options.headers).not.toHaveProperty('Authorization');
     expect(screen.getByRole('link', { name: 'Analytics' })).toHaveAttribute('aria-current', 'page');
@@ -54,14 +64,21 @@ describe('workspace pages', () => {
 
   it('rejects unexpected API data and allows a retry', async () => {
     const user = userEvent.setup();
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(apiResponse({ ...validMetrics, stargazers_count: 'many' }))
-      .mockResolvedValueOnce(apiResponse(validMetrics));
+    const metricsResponses = [
+      apiResponse({ ...validMetrics, stargazers_count: 'many' }),
+      apiResponse(validMetrics),
+    ];
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/auth/me'
+        ? apiResponse({
+            data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+          })
+        : metricsResponses.shift()),
+    );
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
-    await user.click(screen.getByRole('link', { name: 'Analytics' }));
+    await user.click(await screen.findByRole('link', { name: 'Analytics' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'GitHub API returned data in an unexpected format.',
     );
@@ -70,6 +87,6 @@ describe('workspace pages', () => {
     await waitFor(() => {
       expect(screen.getByText('dshanmugapriyan/PulseWorks-AI')).toBeInTheDocument();
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me')).toHaveLength(2);
   });
 });

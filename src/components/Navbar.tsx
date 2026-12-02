@@ -1,16 +1,21 @@
-import { Menu, Plus, Sparkles } from 'lucide-react';
+import { LogOut, Menu, Plus, Sparkles } from 'lucide-react';
 import { appEnv } from '../config/env';
+import type { AuthUser } from './AuthPage';
 
 interface NavbarProps {
   onOpenSidebar: () => void;
   onOpenCreateModal: () => void;
   showCreateTaskButton: boolean;
+  user: AuthUser;
+  onLogout: () => void;
 }
 
 export function Navbar({
   onOpenSidebar,
   onOpenCreateModal,
   showCreateTaskButton,
+  user,
+  onLogout,
 }: NavbarProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 backdrop-blur">
@@ -30,16 +35,30 @@ export function Navbar({
           <span className="font-semibold tracking-tight text-white">{appEnv.VITE_APP_NAME}</span>
         </div>
 
-        {showCreateTaskButton && (
+        <div className="flex items-center gap-3">
+          <div className="hidden text-right sm:block">
+            <p className="text-sm font-medium text-white">{user.name}</p>
+            <p className="text-xs capitalize text-slate-400">{user.role}</p>
+          </div>
+          {showCreateTaskButton && (
+            <button
+              type="button"
+              onClick={onOpenCreateModal}
+              className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New task
+            </button>
+          )}
           <button
             type="button"
-            onClick={onOpenCreateModal}
-            className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
+            onClick={onLogout}
+            aria-label="Sign out"
+            className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-900 hover:text-white"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New task
+            <LogOut className="h-5 w-5" aria-hidden="true" />
           </button>
-        )}
+        </div>
       </div>
     </header>
   );

@@ -46,26 +46,69 @@ describe('SystemBannerEngine', () => {
 describe('PulseWorks AI Dashboard', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+        }),
+      }),
+    );
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('renders system banner, navbar, sidebar, and initial task cards', () => {
+  it('renders the authenticated dashboard shell', async () => {
     render(<App />);
 
-    expect(screen.getByRole('region', { name: /system status banner/i })).toBeInTheDocument();
-    expect(screen.getByText('PulseWorks AI')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: /system status banner/i })).toBeInTheDocument();
+    expect(await screen.findByText('PulseWorks AI')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /task status filters/i })).toBeInTheDocument();
     expect(screen.getByText('Synthesize multi-region telemetry digest')).toBeInTheDocument();
+  });
+
+  it('registers a member and enters the workspace after receiving a session', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/api/auth/me'
+          ? { status: 401, ok: false, json: async () => ({}) }
+          : {
+              status: 201,
+              ok: true,
+              json: async () => ({
+                data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+              }),
+            },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: /create an account/i }));
+    await user.type(screen.getByLabelText('Name'), 'Taylor User');
+    await user.type(screen.getByLabelText('Email'), 'taylor@example.com');
+    await user.type(screen.getByLabelText(/Password/), 'a long test password');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Taylor User')).toBeInTheDocument();
+    expect(screen.getByText('member')).toBeInTheDocument();
+    const [, options] = fetchMock.mock.calls.find(([url]) => url === '/api/auth/register') as [
+      string,
+      RequestInit,
+    ];
+    expect(options.credentials).toBe('include');
+    expect(JSON.parse(options.body as string)).not.toHaveProperty('role');
   });
 
   it('filters tasks using the sidebar status navigation', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /queued/i }));
+    await user.click(await screen.findByRole('button', { name: /queued/i }));
 
     expect(screen.getByText('Generate SDK migration codemod for v2 endpoints')).toBeInTheDocument();
     expect(screen.queryByText('Synthesize multi-region telemetry digest')).not.toBeInTheDocument();
@@ -73,16 +116,27 @@ describe('PulseWorks AI Dashboard', () => {
 
   it('validates tasks and uploads image attachments before dispatching', async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        data: { attachmentUrl: 'https://res.cloudinary.com/demo/image/upload/task.png' },
-      }),
-    });
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/api/auth/me'
+          ? {
+              ok: true,
+              json: async () => ({
+                data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+              }),
+            }
+          : {
+              ok: true,
+              json: async () => ({
+                data: { attachmentUrl: 'https://res.cloudinary.com/demo/image/upload/task.png' },
+              }),
+            },
+      ),
+    );
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /new task/i }));
+    await user.click(await screen.findByRole('button', { name: /new task/i }));
     const dialog = screen.getByRole('dialog');
 
     // Submit empty form -> should block with Zod validation errors
@@ -120,7 +174,10 @@ describe('PulseWorks AI Dashboard', () => {
       'href',
       'https://res.cloudinary.com/demo/image/upload/task.png',
     );
-    const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, options] = fetchMock.mock.calls.find(([calledUrl]) => calledUrl === '/api/tasks') as [
+      string,
+      RequestInit,
+    ];
     expect(url).toBe('/api/tasks');
     expect(options.method).toBe('POST');
     expect((options.body as FormData).get('attachment')).toBeInstanceOf(File);
