@@ -24,7 +24,10 @@ Task images are optional, limited to 5 MB, and accepted as JPEG, PNG, GIF, or
 WebP. Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and
 `CLOUDINARY_API_SECRET` on the backend. Attachment submissions are uploaded to
 Cloudinary over HTTPS, and the resulting secure URL is saved as `attachmentUrl`
-on the MongoDB task. The Vite development server proxies `/api` to port 3001.
+on the MongoDB task. To enable AI task summaries, configure `OPENAI_API_KEY` on
+the backend; `OPENAI_MODEL` optionally selects the model and defaults to
+`gpt-4o-mini`. The API proxies summary requests to OpenAI without exposing the
+key to the browser. The Vite development server proxies `/api` to port 3001.
 
 ## Routes
 
@@ -35,6 +38,7 @@ on the MongoDB task. The Vite development server proxies `/api` to port 3001.
 - `GET /api/auth/me`
 - `GET|POST /api/tasks`
 - `GET|PATCH|DELETE /api/tasks/:id`
+- `POST /api/ai/summarize-task`
 - `GET|POST /api/users`
 - `GET|PATCH|DELETE /api/users/:id`
 
@@ -42,8 +46,12 @@ List routes return at most 100 records. Task list requests may filter by
 `status` and `category`. Unknown request fields are stripped by validation
 schemas; response serializers expose only the public fields. Registration
 always creates a member account and requires a 12-character minimum password.
-All task endpoints require an active session. User-management endpoints are
-administrator-only; members cannot assign roles during registration. To
+All task and AI endpoints require an active session. AI summaries are limited
+to 10 requests per authenticated user per minute; requests that exceed the
+limit receive HTTP 429 and a `Retry-After` header. This in-memory limit is
+per API process; multi-instance deployments should use a shared rate-limit
+store. User-management endpoints are administrator-only; members cannot assign
+roles during registration. To
 provision the first administrator, register an account and promote its `role`
 to `admin` through a trusted database administration channel. Administrators
 cannot disable, demote, or delete their own account.

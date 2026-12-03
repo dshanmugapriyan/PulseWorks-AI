@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { TaskItem, TaskPriority, TaskStatus } from '../types/task';
 
 interface TaskCardProps {
@@ -19,6 +20,38 @@ const PRIORITY_STYLES: Record<TaskPriority, string> = {
 };
 
 export function TaskCard({ task }: TaskCardProps) {
+  const [summaryState, setSummaryState] = useState<
+    | { status: 'idle' }
+    | { status: 'loading' }
+    | { status: 'success'; summary: string }
+    | { status: 'error'; message: string }
+  >({ status: 'idle' });
+
+  const summarizeTask = async () => {
+    setSummaryState({ status: 'loading' });
+    try {
+      const response = await fetch('/api/ai/summarize-task', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: task.title, description: task.description }),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(body.error?.message ?? 'Unable to summarize this task.');
+      }
+      if (typeof body.data?.summary !== 'string' || !body.data.summary.trim()) {
+        throw new Error('The AI service returned an empty summary.');
+      }
+      setSummaryState({ status: 'success', summary: body.data.summary });
+    } catch (error) {
+      setSummaryState({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Unable to summarize this task.',
+      });
+    }
+  };
+
   return (
     <article
       aria-label={`Task ${task.id}: ${task.title}`}
@@ -34,6 +67,27 @@ export function TaskCard({ task }: TaskCardProps) {
         </span>
       </div>
       <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-400">{task.description}</p>
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={summarizeTask}
+          disabled={summaryState.status === 'loading'}
+          aria-label={`Summarize task ${task.title}`}
+          className="rounded-md border border-cyan-500/30 px-3 py-1.5 text-xs font-medium text-cyan-300 transition hover:bg-cyan-500/10 disabled:cursor-wait disabled:opacity-60"
+        >
+          {summaryState.status === 'loading' ? 'Summarizing…' : 'AI summary'}
+        </button>
+        {summaryState.status === 'success' && (
+          <p role="status" className="mt-2 text-sm leading-6 text-slate-300">
+            {summaryState.summary}
+          </p>
+        )}
+        {summaryState.status === 'error' && (
+          <p role="alert" className="mt-2 text-sm text-rose-300">
+            {summaryState.message}
+          </p>
+        )}
+      </div>
       {task.attachmentUrl && (
         <a
           href={task.attachmentUrl}

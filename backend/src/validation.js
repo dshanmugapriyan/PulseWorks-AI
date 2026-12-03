@@ -110,6 +110,11 @@ export const taskListQuerySchema = z.object({
   category: z.enum(['automation', 'inference', 'pipeline', 'audit', 'research']).optional(),
 });
 
+export const summarizeTaskSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  description: z.string().trim().min(1).max(2000),
+});
+
 export function validateCompleteTask(task) {
   return fullTaskSchema.safeParse(task);
 }

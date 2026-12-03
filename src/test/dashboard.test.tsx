@@ -70,6 +70,44 @@ describe('PulseWorks AI Dashboard', () => {
     expect(screen.getByText('Synthesize multi-region telemetry digest')).toBeInTheDocument();
   });
 
+  it('requests and displays an AI-generated task summary', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/api/auth/me'
+          ? {
+              ok: true,
+              json: async () => ({
+                data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+              }),
+            }
+          : {
+              ok: true,
+              json: async () => ({ data: { summary: 'Combines regional latency data and flags anomalies.' } }),
+            },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Summarize task Synthesize multi-region telemetry digest' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Combines regional latency data and flags anomalies.',
+    );
+    const [url, options] = fetchMock.mock.calls.find(([calledUrl]) => calledUrl === '/api/ai/summarize-task') as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe('/api/ai/summarize-task');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+    expect(JSON.parse(options.body as string)).toEqual({
+      title: 'Synthesize multi-region telemetry digest',
+      description: 'Aggregate hourly inference latency traces across us-east and eu-central workers and emit anomaly scores.',
+    });
+  });
+
   it('registers a member and enters the workspace after receiving a session', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation((url: string) =>

@@ -23,6 +23,7 @@ afterAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('API middleware', () => {
@@ -172,6 +173,12 @@ describe('API middleware', () => {
   it('requires authentication for tasks and limits user management to administrators', async () => {
     const unauthenticated = await fetch(`${apiUrl}/api/tasks`);
     expect(unauthenticated.status).toBe(401);
+    const unauthenticatedSummary = await fetch(`${apiUrl}/api/ai/summarize-task`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Summarize task', description: 'A task description to summarize.' }),
+    });
+    expect(unauthenticatedSummary.status).toBe(401);
 
     const findUserSpy = vi.spyOn(User, 'findById');
     findUserSpy
@@ -204,5 +211,57 @@ describe('API middleware', () => {
     const adminResponse = await fetch(`${apiUrl}/api/users`, { headers: { Cookie: cookie } });
     expect(adminResponse.status).toBe(200);
     await expect(adminResponse.json()).resolves.toEqual({ data: [] });
+  });
+
+  it('proxies task summaries and enforces a per-user request limit', async () => {
+    const userId = '507f1f77bcf86cd799439013';
+    const cookie = `pulseworks_session=${createSessionToken(userId)}`;
+    const apiFetch = globalThis.fetch;
+    const providerFetch = vi.fn(async () => new Response(
+      JSON.stringify({ choices: [{ message: { content: 'A concise task summary.' } }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+    vi.stubEnv('OPENAI_API_KEY', 'test-openai-key');
+    vi.stubGlobal('fetch', async (url, options) => {
+      if (url === 'https://api.openai.com/v1/chat/completions') return providerFetch(url, options);
+      return apiFetch(url, options);
+    });
+    vi.spyOn(User, 'findById').mockResolvedValue({
+      _id: userId,
+      role: 'member',
+      isActive: true,
+    });
+
+    const summarize = (title, description) =>
+      apiFetch(`${apiUrl}/api/ai/summarize-task`, {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, description }),
+      });
+
+    const invalid = await summarize('', 'A task description to summarize.');
+    expect(invalid.status).toBe(400);
+
+    const first = await summarize('Summarize telemetry', 'Analyze hourly inference latency.');
+    expect(first.status).toBe(200);
+    await expect(first.json()).resolves.toEqual({ data: { summary: 'A concise task summary.' } });
+    expect(first.headers.get('ratelimit-limit')).toBe('10');
+    expect(first.headers.get('ratelimit-remaining')).toBe('9');
+
+    let response;
+    for (let request = 1; request < 10; request += 1) {
+      response = await summarize('Summarize telemetry', 'Analyze hourly inference latency.');
+      expect(response.status).toBe(200);
+    }
+    response = await summarize('Summarize telemetry', 'Analyze hourly inference latency.');
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBeTruthy();
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'AI_RATE_LIMITED' },
+    });
+    expect(providerFetch).toHaveBeenCalledTimes(10);
+    const [, options] = providerFetch.mock.calls[0];
+    expect(options.headers.Authorization).toBe('Bearer test-openai-key');
+    expect(JSON.parse(options.body).model).toBe('gpt-4o-mini');
   });
 });
