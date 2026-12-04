@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { SystemBannerEngine } from '../lib/systemBannerEngine';
 
+vi.mock('socket.io-client', () => ({
+  io: () => ({ on: vi.fn(), disconnect: vi.fn(), emit: vi.fn() }),
+}));
+
 describe('SystemBannerEngine', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -68,6 +72,19 @@ describe('PulseWorks AI Dashboard', () => {
     expect(await screen.findByText('PulseWorks AI')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /task status filters/i })).toBeInTheDocument();
     expect(screen.getByText('Synthesize multi-region telemetry digest')).toBeInTheDocument();
+  });
+
+  it('opens the live activity panel and its team chat tab', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: /open activity and chat/i }));
+    expect(screen.getByRole('region', { name: /workspace activity and chat/i })).toBeInTheDocument();
+    expect(screen.getByText('Workspace activity will appear here.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /team chat/i }));
+    expect(screen.getByRole('log', { name: /team chat messages/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Chat message')).toBeInTheDocument();
   });
 
   it('requests and displays an AI-generated task summary', async () => {

@@ -1,6 +1,7 @@
 import { LogOut, Menu, Plus, Sparkles } from 'lucide-react';
 import { appEnv } from '../config/env';
 import type { AuthUser } from './AuthPage';
+import { LiveWorkspacePanel } from './LiveWorkspacePanel';
 
 interface NavbarProps {
   onOpenSidebar: () => void;
@@ -40,6 +41,7 @@ export function Navbar({
             <p className="text-sm font-medium text-white">{user.name}</p>
             <p className="text-xs capitalize text-slate-400">{user.role}</p>
           </div>
+          <LiveWorkspacePanel user={user} />
           {showCreateTaskButton && (
             <button
               type="button"

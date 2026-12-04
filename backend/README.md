@@ -29,6 +29,14 @@ the backend; `OPENAI_MODEL` optionally selects the model and defaults to
 `gpt-4o-mini`. The API proxies summary requests to OpenAI without exposing the
 key to the browser. The Vite development server proxies `/api` to port 3001.
 
+The backend also exposes an authenticated Socket.IO connection at
+`/api/socket.io`. It reuses the session cookie and requires an active user.
+Task creation, updates, and deletions appear in the live activity panel;
+authenticated workspace members can exchange chat messages of up to 1000
+characters. The latest 50 activities and 100 chat messages are kept in process
+memory and are cleared when the API restarts. Chat is limited to 20 messages
+per connection every 10 seconds.
+
 ## Routes
 
 - `GET /api/health`

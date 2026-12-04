@@ -1,6 +1,8 @@
+import { createServer } from 'node:http';
 import mongoose from 'mongoose';
 import { app } from './app.js';
 import { assertAuthConfig } from './auth.js';
+import { initializeRealtime } from './realtime.js';
 
 const port = Number(process.env.PORT) || 3001;
 const mongoUri = process.env.MONGODB_URI;
@@ -12,7 +14,9 @@ assertAuthConfig();
 
 try {
   await mongoose.connect(mongoUri);
-  app.listen(port, () => {
+  const server = createServer(app);
+  initializeRealtime(server);
+  server.listen(port, () => {
     console.log(`PulseWorks API listening on port ${port}`);
   });
 } catch (error) {

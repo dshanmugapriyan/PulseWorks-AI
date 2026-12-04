@@ -3,6 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
+vi.mock('socket.io-client', () => ({
+  io: () => ({ on: vi.fn(), disconnect: vi.fn(), emit: vi.fn() }),
+}));
+
 const validMetrics = {
   full_name: 'dshanmugapriyan/PulseWorks-AI',
   stargazers_count: 7,

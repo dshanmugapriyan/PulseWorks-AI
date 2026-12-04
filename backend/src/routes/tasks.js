@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { v2 as cloudinary } from 'cloudinary';
 import { Task } from '../models/Task.js';
 import { requireAuth } from '../middleware/auth.js';
+import { publishActivity } from '../realtime.js';
 import {
   createTaskSchema,
   taskListQuerySchema,
@@ -136,6 +137,11 @@ taskRouter.post('/', parseTaskAttachment, async (req, res) => {
   }
 
   const task = await Task.create(payload);
+  publishActivity({
+    type: 'task.created',
+    message: `created task "${task.title}"`,
+    actor: req.user,
+  });
   res.status(201).json({ data: serializeTask(task) });
 });
 
@@ -170,6 +176,11 @@ taskRouter.patch('/:id', parseId, async (req, res) => {
   if ('status' in changes) task.status = changes.status;
   if ('progress' in changes) task.progress = changes.progress;
   await task.save();
+  publishActivity({
+    type: 'task.updated',
+    message: `updated task "${task.title}"`,
+    actor: req.user,
+  });
   res.json({ data: serializeTask(task) });
 });
 
@@ -179,5 +190,10 @@ taskRouter.delete('/:id', parseId, async (req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Task not found.' } });
     return;
   }
+  publishActivity({
+    type: 'task.deleted',
+    message: `deleted task "${task.title}"`,
+    actor: req.user,
+  });
   res.status(204).end();
 });
