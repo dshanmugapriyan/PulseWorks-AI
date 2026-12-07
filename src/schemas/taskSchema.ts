@@ -49,19 +49,11 @@ export const taskCreationSchema = z
       .trim()
       .min(10, 'Provide at least 10 characters describing the task objective.')
       .max(500, 'Description cannot exceed 500 characters.'),
-    priority: z.enum(TASK_PRIORITIES, {
-      errorMap: () => ({ message: 'Select a valid priority level.' }),
-    }),
-    category: z.enum(TASK_CATEGORIES, {
-      errorMap: () => ({ message: 'Select a valid workload category.' }),
-    }),
-    agentPipeline: z.enum(AGENT_PIPELINES, {
-      errorMap: () => ({ message: 'Select a valid AI agent pipeline.' }),
-    }),
+    priority: z.enum(TASK_PRIORITIES, { message: 'Select a valid priority level.' }),
+    category: z.enum(TASK_CATEGORIES, { message: 'Select a valid workload category.' }),
+    agentPipeline: z.enum(AGENT_PIPELINES, { message: 'Select a valid AI agent pipeline.' }),
     maxTokens: z.coerce
-      .number({
-        invalid_type_error: 'Max token budget must be a valid number.',
-      })
+      .number({ error: 'Max token budget must be a valid number.' })
       .int('Max token budget must be a whole integer.')
       .min(256, 'Minimum token budget is 256 tokens.')
       .max(128000, 'Maximum token budget is 128,000 tokens.'),

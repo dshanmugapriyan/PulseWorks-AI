@@ -79,11 +79,17 @@ export const updateTaskSchema = z
   })
   .partial();
 
-export const createUserSchema = z.object({
+const userFields = {
   name: plainText(2, 80, 'Name'),
   email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
-  role: z.enum(['admin', 'member']).default('member'),
-  isActive: z.boolean().default(true),
+  role: z.enum(['admin', 'member']),
+  isActive: z.boolean(),
+};
+
+export const createUserSchema = z.object({
+  ...userFields,
+  role: userFields.role.default('member'),
+  isActive: userFields.isActive.default(true),
 });
 
 const passwordSchema = z.string().min(12).max(128);
@@ -103,7 +109,7 @@ export const adminCreateUserSchema = createUserSchema.extend({
   password: passwordSchema,
 });
 
-export const updateUserSchema = createUserSchema.partial();
+export const updateUserSchema = z.object(userFields).partial();
 
 export const taskListQuerySchema = z.object({
   status: z.enum(['queued', 'running', 'review', 'completed']).optional(),

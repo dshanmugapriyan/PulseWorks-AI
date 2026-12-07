@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSessionToken } from '../src/auth.js';
+import { Task } from '../src/models/Task.js';
 import { User } from '../src/models/User.js';
 
 vi.stubEnv('JWT_SECRET', 'test-only-secret-that-is-at-least-32-bytes');
@@ -170,6 +171,31 @@ describe('API middleware', () => {
     });
   });
 
+  it('returns the current user without private fields and clears the session on logout', async () => {
+    const userId = '507f1f77bcf86cd799439014';
+    const user = {
+      _id: { toString: () => userId },
+      name: 'Taylor User',
+      email: 'taylor@example.com',
+      role: 'member',
+      isActive: true,
+      passwordHash: 'private-hash',
+    };
+    vi.spyOn(User, 'findById').mockResolvedValue(user);
+    const cookie = `pulseworks_session=${createSessionToken(userId)}`;
+
+    const me = await fetch(`${apiUrl}/api/auth/me`, { headers: { Cookie: cookie } });
+    expect(me.status).toBe(200);
+    await expect(me.json()).resolves.toEqual({
+      data: { id: userId, name: user.name, email: user.email, role: user.role, isActive: true },
+    });
+
+    const logout = await fetch(`${apiUrl}/api/auth/logout`, { method: 'POST', headers: { Cookie: cookie } });
+    expect(logout.status).toBe(204);
+    expect(logout.headers.get('set-cookie')).toMatch(/pulseworks_session=;/);
+    expect(logout.headers.get('set-cookie')).toMatch(/Expires=Thu, 01 Jan 1970/i);
+  });
+
   it('requires authentication for tasks and limits user management to administrators', async () => {
     const unauthenticated = await fetch(`${apiUrl}/api/tasks`);
     expect(unauthenticated.status).toBe(401);
@@ -263,5 +289,178 @@ describe('API middleware', () => {
     const [, options] = providerFetch.mock.calls[0];
     expect(options.headers.Authorization).toBe('Bearer test-openai-key');
     expect(JSON.parse(options.body).model).toBe('gpt-4o-mini');
+  });
+
+  it('creates, lists, reads, updates, and deletes tasks through authenticated routes', async () => {
+    const userId = '507f1f77bcf86cd799439011';
+    const taskId = '507f1f77bcf86cd799439015';
+    const actor = {
+      _id: { toString: () => userId },
+      name: 'API test member',
+      role: 'member',
+      isActive: true,
+    };
+    const cookie = `pulseworks_session=${createSessionToken(userId)}`;
+    vi.spyOn(User, 'findById').mockResolvedValue(actor);
+
+    const now = new Date();
+    const task = {
+      _id: { toString: () => taskId },
+      title: 'Build task API',
+      description: 'Implement secure task endpoints for the workspace.',
+      priority: 'medium',
+      status: 'queued',
+      category: 'automation',
+      agentPipeline: 'Orchestrator',
+      maxTokens: 4096,
+      dueDate: new Date().toISOString().slice(0, 10),
+      tags: ['api'],
+      requireHumanApproval: false,
+      progress: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const listQuery = {
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue([task]),
+    };
+    vi.spyOn(Task, 'find').mockReturnValue(listQuery);
+    vi.spyOn(Task, 'create').mockResolvedValue(task);
+    const mutableTask = {
+      ...task,
+      toObject: () => ({ ...task }),
+      save: vi.fn(async () => {}),
+    };
+    vi.spyOn(Task, 'findById')
+      .mockResolvedValueOnce(task)
+      .mockResolvedValueOnce(mutableTask);
+    vi.spyOn(Task, 'findByIdAndDelete').mockResolvedValue(task);
+
+    const headers = { Cookie: cookie, 'Content-Type': 'application/json' };
+    const createResponse = await fetch(`${apiUrl}/api/tasks`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        title: task.title,
+        description: task.description,
+        priority: task.priority,
+        category: task.category,
+        agentPipeline: task.agentPipeline,
+        maxTokens: task.maxTokens,
+        dueDate: task.dueDate,
+        tags: task.tags,
+        requireHumanApproval: task.requireHumanApproval,
+      }),
+    });
+    expect(createResponse.status).toBe(201);
+    await expect(createResponse.json()).resolves.toMatchObject({ data: { id: taskId, title: task.title } });
+
+    const listResponse = await fetch(`${apiUrl}/api/tasks?status=queued`, { headers: { Cookie: cookie } });
+    expect(listResponse.status).toBe(200);
+    await expect(listResponse.json()).resolves.toMatchObject({ data: [{ id: taskId, title: task.title }] });
+    expect(Task.find).toHaveBeenCalledWith({ status: 'queued' });
+    expect(listQuery.limit).toHaveBeenCalledWith(100);
+
+    const readResponse = await fetch(`${apiUrl}/api/tasks/${taskId}`, { headers: { Cookie: cookie } });
+    expect(readResponse.status).toBe(200);
+    await expect(readResponse.json()).resolves.toMatchObject({ data: { id: taskId } });
+
+    const updateResponse = await fetch(`${apiUrl}/api/tasks/${taskId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ status: 'completed', progress: 100 }),
+    });
+    expect(updateResponse.status).toBe(200);
+    await expect(updateResponse.json()).resolves.toMatchObject({
+      data: { id: taskId, status: 'completed', progress: 100 },
+    });
+    expect(mutableTask.save).toHaveBeenCalledOnce();
+
+    const deleteResponse = await fetch(`${apiUrl}/api/tasks/${taskId}`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie },
+    });
+    expect(deleteResponse.status).toBe(204);
+    expect(Task.findByIdAndDelete).toHaveBeenCalledWith(taskId);
+  });
+
+  it('supports administrator user CRUD without exposing password hashes', async () => {
+    const adminId = '507f1f77bcf86cd799439011';
+    const userId = '507f1f77bcf86cd799439016';
+    const admin = {
+      _id: { toString: () => adminId, equals: (id) => id === adminId },
+      name: 'API test admin',
+      role: 'admin',
+      isActive: true,
+    };
+    const user = {
+      _id: { toString: () => userId },
+      name: 'New Member',
+      email: 'new.member@example.com',
+      role: 'member',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const cookie = `pulseworks_session=${createSessionToken(adminId)}`;
+    vi.spyOn(User, 'findById').mockImplementation(async (id) => (id === adminId ? admin : user));
+    const listQuery = {
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      lean: vi.fn().mockResolvedValue([user]),
+    };
+    vi.spyOn(User, 'find').mockReturnValue(listQuery);
+    const createSpy = vi.spyOn(User, 'create').mockResolvedValue(user);
+    vi.spyOn(User, 'findByIdAndUpdate').mockResolvedValue({ ...user, name: 'Updated Member' });
+    vi.spyOn(User, 'findByIdAndDelete').mockResolvedValue(user);
+    const headers = { Cookie: cookie, 'Content-Type': 'application/json' };
+
+    const listResponse = await fetch(`${apiUrl}/api/users`, { headers: { Cookie: cookie } });
+    expect(listResponse.status).toBe(200);
+    await expect(listResponse.json()).resolves.toMatchObject({ data: [{ id: userId, email: user.email }] });
+
+    const createResponse = await fetch(`${apiUrl}/api/users`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: user.name,
+        email: user.email,
+        password: 'a long test password',
+        role: 'member',
+      }),
+    });
+    expect(createResponse.status).toBe(201);
+    await expect(createResponse.json()).resolves.toMatchObject({
+      data: { id: userId, role: 'member', email: user.email },
+    });
+    expect(createSpy.mock.calls[0][0].passwordHash).toMatch(/^scrypt\$/);
+    expect(createSpy.mock.calls[0][0].passwordHash).not.toContain('a long test password');
+
+    const readResponse = await fetch(`${apiUrl}/api/users/${userId}`, { headers: { Cookie: cookie } });
+    expect(readResponse.status).toBe(200);
+    const readBody = await readResponse.json();
+    expect(readBody.data).toMatchObject({ id: userId, email: user.email });
+    expect(readBody.data).not.toHaveProperty('passwordHash');
+
+    const updateResponse = await fetch(`${apiUrl}/api/users/${userId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ name: 'Updated Member' }),
+    });
+    expect(updateResponse.status).toBe(200);
+    await expect(updateResponse.json()).resolves.toMatchObject({ data: { name: 'Updated Member' } });
+    expect(User.findByIdAndUpdate).toHaveBeenCalledWith(
+      userId,
+      { name: 'Updated Member' },
+      { new: true, runValidators: true, context: 'query' },
+    );
+
+    const deleteResponse = await fetch(`${apiUrl}/api/users/${userId}`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie },
+    });
+    expect(deleteResponse.status).toBe(204);
+    expect(User.findByIdAndDelete).toHaveBeenCalledWith(userId);
   });
 });
