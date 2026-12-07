@@ -40,6 +40,8 @@ describe('workspace pages', () => {
           ? apiResponse({
               data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
             })
+          : url === '/api/tasks'
+            ? apiResponse({ data: [] })
           : apiResponse(validMetrics),
       ),
     );
@@ -73,11 +75,15 @@ describe('workspace pages', () => {
       apiResponse(validMetrics),
     ];
     const fetchMock = vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(url === '/api/auth/me'
-        ? apiResponse({
-            data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
-          })
-        : metricsResponses.shift()),
+      Promise.resolve(
+        url === '/api/auth/me'
+          ? apiResponse({
+              data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+            })
+          : url === '/api/tasks'
+            ? apiResponse({ data: [] })
+            : metricsResponses.shift(),
+      ),
     );
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
@@ -91,6 +97,8 @@ describe('workspace pages', () => {
     await waitFor(() => {
       expect(screen.getByText('dshanmugapriyan/PulseWorks-AI')).toBeInTheDocument();
     });
-    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/auth/me')).toHaveLength(2);
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === 'https://api.github.com/repos/dshanmugapriyan/PulseWorks-AI'),
+    ).toHaveLength(2);
   });
 });

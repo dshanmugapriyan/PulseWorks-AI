@@ -27,6 +27,7 @@ type PanelTab = 'activity' | 'chat';
 
 interface LiveWorkspacePanelProps {
   user: AuthUser;
+  onWorkspaceActivity: () => void;
 }
 
 function formatTime(date: string) {
@@ -35,7 +36,7 @@ function formatTime(date: string) {
   );
 }
 
-export function LiveWorkspacePanel({ user }: LiveWorkspacePanelProps) {
+export function LiveWorkspacePanel({ user, onWorkspaceActivity }: LiveWorkspacePanelProps) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<PanelTab>('activity');
   const [connected, setConnected] = useState(false);
@@ -66,6 +67,7 @@ export function LiveWorkspacePanel({ user }: LiveWorkspacePanelProps) {
     });
     socket.on('activity:new', (activity: WorkspaceActivity) => {
       setActivities((current) => [activity, ...current].slice(0, 50));
+      onWorkspaceActivity();
       if (!panelStateRef.current.open || panelStateRef.current.tab !== 'activity') {
         setUnread((count) => count + 1);
       }
@@ -78,7 +80,7 @@ export function LiveWorkspacePanel({ user }: LiveWorkspacePanelProps) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [user.id]);
+  }, [onWorkspaceActivity, user.id]);
 
   const togglePanel = () => {
     setOpen((current) => !current);

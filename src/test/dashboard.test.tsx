@@ -1,11 +1,22 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { INITIAL_TASKS } from '../data/initialTasks';
 import { SystemBannerEngine } from '../lib/systemBannerEngine';
 
+const socketMockState = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => void>(),
+}));
+
 vi.mock('socket.io-client', () => ({
-  io: () => ({ on: vi.fn(), disconnect: vi.fn(), emit: vi.fn() }),
+  io: () => ({
+    on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
+      socketMockState.handlers.set(event, handler);
+    }),
+    disconnect: vi.fn(),
+    emit: vi.fn(),
+  }),
 }));
 
 describe('SystemBannerEngine', () => {
@@ -50,14 +61,17 @@ describe('SystemBannerEngine', () => {
 describe('PulseWorks AI Dashboard', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    socketMockState.handlers.clear();
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({
+      vi.fn().mockImplementation((url: string) => Promise.resolve({
         ok: true,
         json: async () => ({
-          data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+          data: url === '/api/tasks'
+            ? INITIAL_TASKS
+            : { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
         }),
-      }),
+      })),
     );
   });
 
@@ -98,6 +112,8 @@ describe('PulseWorks AI Dashboard', () => {
                 data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
               }),
             }
+          : url === '/api/tasks'
+            ? { ok: true, json: async () => ({ data: INITIAL_TASKS }) }
           : {
               ok: true,
               json: async () => ({ data: { summary: 'Combines regional latency data and flags anomalies.' } }),
@@ -131,6 +147,8 @@ describe('PulseWorks AI Dashboard', () => {
       Promise.resolve(
         url === '/api/auth/me'
           ? { status: 401, ok: false, json: async () => ({}) }
+          : url === '/api/tasks'
+            ? { status: 200, ok: true, json: async () => ({ data: [] }) }
           : {
               status: 201,
               ok: true,
@@ -169,25 +187,76 @@ describe('PulseWorks AI Dashboard', () => {
     expect(screen.queryByText('Synthesize multi-region telemetry digest')).not.toBeInTheDocument();
   });
 
+  it('refreshes tasks when another workspace session creates one', async () => {
+    const sharedTask = {
+      ...INITIAL_TASKS[0],
+      id: 'shared-task-id',
+      title: 'Task created in another session',
+    };
+    let taskListRequests = 0;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/auth/me') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+          }),
+        });
+      }
+      if (url === '/api/tasks') {
+        taskListRequests += 1;
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ data: taskListRequests === 1 ? [] : [sharedTask] }),
+        });
+      }
+      return Promise.reject(new Error(`Unexpected request: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await screen.findByText('No tasks here yet');
+    await waitFor(() => expect(socketMockState.handlers.has('activity:new')).toBe(true));
+    act(() => {
+      socketMockState.handlers.get('activity:new')?.({});
+    });
+
+    expect(await screen.findByText('Task created in another session')).toBeInTheDocument();
+    expect(taskListRequests).toBe(2);
+  });
+
   it('validates tasks and uploads image attachments before dispatching', async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(
-        url === '/api/auth/me'
-          ? {
-              ok: true,
-              json: async () => ({
-                data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
-              }),
-            }
-          : {
-              ok: true,
-              json: async () => ({
-                data: { attachmentUrl: 'https://res.cloudinary.com/demo/image/upload/task.png' },
-              }),
-            },
-      ),
-    );
+    const createdTask = {
+      id: 'created-task-id',
+      title: 'Deploy telemetry trace collector',
+      description: 'Deploy streaming OpenTelemetry collector across inference nodes.',
+      priority: 'medium',
+      status: 'queued',
+      category: 'automation',
+      agentPipeline: 'Orchestrator',
+      maxTokens: 32768,
+      dueDate: '2026-12-07',
+      attachmentUrl: 'https://res.cloudinary.com/demo/image/upload/task.png',
+      tags: ['otel-trace'],
+      requireHumanApproval: false,
+      progress: 0,
+      createdAt: '2026-12-07T00:00:00.000Z',
+    };
+    const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+      if (url === '/api/auth/me') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+          }),
+        });
+      }
+      if (url === '/api/tasks' && options?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: async () => ({ data: createdTask }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ data: [] }) });
+    });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
@@ -229,7 +298,9 @@ describe('PulseWorks AI Dashboard', () => {
       'href',
       'https://res.cloudinary.com/demo/image/upload/task.png',
     );
-    const [url, options] = fetchMock.mock.calls.find(([calledUrl]) => calledUrl === '/api/tasks') as [
+    const [url, options] = fetchMock.mock.calls.find(
+      ([calledUrl, requestOptions]) => calledUrl === '/api/tasks' && requestOptions?.method === 'POST',
+    ) as [
       string,
       RequestInit,
     ];
@@ -241,6 +312,60 @@ describe('PulseWorks AI Dashboard', () => {
         'Task added to queue',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('persists tasks without attachments and uses the API task ID', async () => {
+    const user = userEvent.setup();
+    const persistedTask = {
+      id: 'database-task-id',
+      title: 'Persist this task',
+      description: 'Store the task so other workspace sessions can see it.',
+      priority: 'medium',
+      status: 'queued',
+      category: 'automation',
+      agentPipeline: 'Orchestrator',
+      maxTokens: 32768,
+      dueDate: '2026-12-07',
+      tags: ['shared'],
+      requireHumanApproval: false,
+      progress: 0,
+      createdAt: '2026-12-07T00:00:00.000Z',
+    };
+    const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+      if (url === '/api/auth/me') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            data: { id: 'member-1', name: 'Taylor User', email: 'taylor@example.com', role: 'member' },
+          }),
+        });
+      }
+      if (url === '/api/tasks' && options?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: async () => ({ data: persistedTask }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ data: [] }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: /new task/i }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/task title/i), persistedTask.title);
+    await user.type(within(dialog).getByLabelText(/objective & instructions/i), persistedTask.description);
+    await user.type(within(dialog).getByLabelText(/routing tags/i), 'shared{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: /dispatch task/i }));
+
+    expect(await screen.findByRole('article', { name: `Task ${persistedTask.id}: ${persistedTask.title}` }))
+      .toBeInTheDocument();
+    const [, options] = fetchMock.mock.calls.find(
+      ([url, requestOptions]) => url === '/api/tasks' && requestOptions?.method === 'POST',
+    ) as [string, RequestInit];
+    expect(options.headers).toMatchObject({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(options.body as string)).toMatchObject({
+      title: persistedTask.title,
+      description: persistedTask.description,
+      tags: ['shared'],
+    });
   });
 });
 

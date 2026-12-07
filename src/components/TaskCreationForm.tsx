@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AlertCircle, Plus, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { appEnv } from '../config/env';
+import type { TaskItem } from '../types/task';
 import {
   AGENT_PIPELINES,
   TASK_CATEGORIES,
@@ -12,13 +13,12 @@ import {
   type TaskCreationInput,
   type TaskFieldErrors,
   type TaskFormField,
-  type ValidatedTaskPayload,
 } from '../schemas/taskSchema';
 
 interface TaskCreationFormProps {
   open: boolean;
   onClose: () => void;
-  onCreateTask: (payload: ValidatedTaskPayload & { attachmentUrl?: string }) => void;
+  onCreateTask: (task: TaskItem) => void;
 }
 
 const TOKEN_PRESETS = [4096, 16384, 32768, 65536, 128000] as const;
@@ -168,30 +168,42 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
     }
     setIsSubmitting(true);
     try {
+      let requestInit: RequestInit;
       if (attachment) {
         const formData = new FormData();
         formData.append('task', JSON.stringify(result.data));
         formData.append('attachment', attachment);
-        const response = await fetch('/api/tasks', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        const responseBody = await response.json();
-        if (!response.ok) {
-          throw new Error(responseBody.error?.message ?? 'Unable to save the task attachment.');
-        }
-        const attachmentUrl = responseBody.data?.attachmentUrl;
+        requestInit = { body: formData };
+      } else {
+        requestInit = {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(result.data),
+        };
+      }
+
+      const response = await fetch('/api/tasks', {
+        ...requestInit,
+        method: 'POST',
+        credentials: 'include',
+      });
+      const responseBody = await response.json();
+      if (!response.ok) {
+        throw new Error(responseBody.error?.message ?? 'Unable to create the task.');
+      }
+      const task = responseBody.data as TaskItem | undefined;
+      if (!task || typeof task.id !== 'string' || typeof task.title !== 'string') {
+        throw new Error('The API returned an invalid task.');
+      }
+      if (attachment) {
+        const attachmentUrl = task.attachmentUrl;
         if (
           typeof attachmentUrl !== 'string' ||
           !attachmentUrl.startsWith('https://res.cloudinary.com/')
         ) {
           throw new Error('The API did not return a valid secure attachment URL.');
         }
-        onCreateTask({ ...result.data, attachmentUrl });
-      } else {
-        onCreateTask(result.data);
       }
+      onCreateTask(task);
       resetForm();
       onClose();
     } catch (error) {

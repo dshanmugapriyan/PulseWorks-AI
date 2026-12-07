@@ -9,6 +9,7 @@ interface NavbarProps {
   showCreateTaskButton: boolean;
   user: AuthUser;
   onLogout: () => void;
+  onWorkspaceActivity: () => void;
 }
 
 export function Navbar({
@@ -17,6 +18,7 @@ export function Navbar({
   showCreateTaskButton,
   user,
   onLogout,
+  onWorkspaceActivity,
 }: NavbarProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 backdrop-blur">
@@ -41,7 +43,7 @@ export function Navbar({
             <p className="text-sm font-medium text-white">{user.name}</p>
             <p className="text-xs capitalize text-slate-400">{user.role}</p>
           </div>
-          <LiveWorkspacePanel user={user} />
+          <LiveWorkspacePanel user={user} onWorkspaceActivity={onWorkspaceActivity} />
           {showCreateTaskButton && (
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnalyticsPage } from './components/AnalyticsPage';
 import { AuthPage, type AuthUser } from './components/AuthPage';
 import { Navbar } from './components/Navbar';
@@ -8,16 +8,24 @@ import { SystemBanner } from './components/SystemBanner';
 import { TaskCard } from './components/TaskCard';
 import { TaskCreationForm } from './components/TaskCreationForm';
 import { appEnv } from './config/env';
-import { INITIAL_TASKS } from './data/initialTasks';
 import { SystemBannerEngine } from './lib/systemBannerEngine';
-import type { ValidatedTaskPayload } from './schemas/taskSchema';
 import type { SidebarFilter, TaskItem, WorkspacePage } from './types/task';
-
-type TaskCreationPayload = ValidatedTaskPayload & { attachmentUrl?: string };
 
 function getWorkspacePage(): WorkspacePage {
   const page = window.location.hash.slice(2);
   return page === 'analytics' || page === 'settings' ? page : 'tasks';
+}
+
+async function requestTasks(): Promise<TaskItem[]> {
+  const response = await fetch('/api/tasks', { credentials: 'include' });
+  const body = await response.json();
+  if (!response.ok) {
+    throw new Error(body.error?.message ?? 'Unable to load tasks.');
+  }
+  if (!Array.isArray(body.data)) {
+    throw new Error('Task API returned data in an unexpected format.');
+  }
+  return body.data as TaskItem[];
 }
 
 export function App() {
@@ -30,7 +38,8 @@ export function App() {
         rotationIntervalMs: appEnv.VITE_SYSTEM_BANNER_POLL_INTERVAL_MS,
       }),
   );
-  const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [taskError, setTaskError] = useState('');
   const [activePage, setActivePage] = useState<WorkspacePage>(getWorkspacePage);
   const [activeFilter, setActiveFilter] = useState<SidebarFilter>('all');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -38,6 +47,11 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+
+  const refreshTasks = useCallback(async () => {
+    setTasks(await requestTasks());
+    setTaskError('');
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +80,32 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!user) {
+      setTasks([]);
+      setTaskError('');
+      return;
+    }
+
+    let active = true;
+    requestTasks()
+      .then((loadedTasks) => {
+        if (active) {
+          setTasks(loadedTasks);
+          setTaskError('');
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setTaskError(error instanceof Error ? error.message : 'Unable to load tasks.');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
   const counts = useMemo(
     () => ({
       all: tasks.length,
@@ -93,16 +133,11 @@ export function App() {
     setMobileSidebarOpen(false);
   };
 
-  const handleCreateTask = (payload: TaskCreationPayload) => {
-    const newTask: TaskItem = {
-      id: `PW-${1042 + tasks.length}`,
-      ...payload,
-      status: 'queued',
-      progress: 0,
-      createdAt: new Date().toISOString(),
-    };
-
-    setTasks((currentTasks) => [newTask, ...currentTasks]);
+  const handleCreateTask = (newTask: TaskItem) => {
+    setTasks((currentTasks) => [
+      newTask,
+      ...currentTasks.filter((task) => task.id !== newTask.id),
+    ]);
     bannerEngine.pushNotice({
       id: `task-created-${newTask.id}`,
       severity: 'info',
@@ -112,6 +147,12 @@ export function App() {
       updatedAt: new Date().toISOString(),
     });
   };
+
+  const handleWorkspaceActivity = useCallback(() => {
+    void refreshTasks().catch((error: unknown) => {
+      setTaskError(error instanceof Error ? error.message : 'Unable to refresh tasks.');
+    });
+  }, [refreshTasks]);
 
   const handleLogout = async () => {
     try {
@@ -154,6 +195,7 @@ export function App() {
         showCreateTaskButton={activePage === 'tasks'}
         user={user}
         onLogout={handleLogout}
+        onWorkspaceActivity={handleWorkspaceActivity}
       />
 
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-7xl">
@@ -181,6 +223,11 @@ export function App() {
               </div>
 
               <section aria-label="Task list">
+                {taskError && (
+                  <p role="alert" className="mb-4 text-sm text-rose-300">
+                    {taskError}
+                  </p>
+                )}
                 {visibleTasks.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-800 px-6 py-12 text-center">
                     <h2 className="font-medium text-white">No tasks here yet</h2>
