@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Sparkles } from 'lucide-react';
+import { apiUrl } from '../config/env';
+import { parseApiJson } from '../lib/http';
 
 export interface AuthUser {
   id: string;
@@ -25,13 +27,16 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
     setError('');
     setSubmitting(true);
     try {
-      const response = await fetch(`/api/auth/${isRegistering ? 'register' : 'login'}`, {
+      const response = await fetch(apiUrl(`/api/auth/${isRegistering ? 'register' : 'login'}`), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(isRegistering ? { name, email, password } : { email, password }),
       });
-      const body = await response.json();
+      const body = await parseApiJson<{ data?: AuthUser; error?: { message?: string } }>(
+        response,
+        'Unable to authenticate.',
+      );
       if (!response.ok) {
         throw new Error(body.error?.message ?? 'Unable to authenticate.');
       }

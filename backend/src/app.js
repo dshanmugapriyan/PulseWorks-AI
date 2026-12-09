@@ -2,20 +2,32 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import { getAllowedOrigins } from './config.js';
 import { taskRouter } from './routes/tasks.js';
 import { userRouter } from './routes/users.js';
 import { authRouter } from './routes/auth.js';
 import { aiRouter } from './routes/ai.js';
 
-const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const allowedOrigins = getAllowedOrigins();
 
 export const app = express();
 
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet());
+app.use((req, res, next) => {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    req.path !== '/api/health' &&
+    !req.secure
+  ) {
+    res.status(426).json({
+      error: { code: 'HTTPS_REQUIRED', message: 'Use HTTPS to access this API.' },
+    });
+    return;
+  }
+  next();
+});
 app.use(
   cors({
     origin(origin, callback) {

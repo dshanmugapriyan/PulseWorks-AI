@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bell, MessageCircle, Send, X } from 'lucide-react';
 import { io, type Socket } from 'socket.io-client';
+import { appEnv } from '../config/env';
 import type { AuthUser } from './AuthPage';
 
 interface WorkspaceActivity {
@@ -50,7 +51,10 @@ export function LiveWorkspacePanel({ user, onWorkspaceActivity }: LiveWorkspaceP
   panelStateRef.current = { open, tab };
 
   useEffect(() => {
-    const socket = io({ path: '/api/socket.io', withCredentials: true });
+    const socket = io(appEnv.VITE_API_BASE_URL || undefined, {
+      path: '/api/socket.io',
+      withCredentials: true,
+    });
     socketRef.current = socket;
     socket.on('connect', () => {
       setConnected(true);

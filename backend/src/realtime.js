@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { readSessionCookie, verifySessionToken } from './auth.js';
+import { getAllowedOrigins } from './config.js';
 import { User } from './models/User.js';
 
 const HISTORY_LIMIT = 50;
@@ -24,14 +25,20 @@ export function publishActivity({ type, message, actor }) {
 let realtime;
 
 export function initializeRealtime(httpServer) {
-  const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
+  const allowedOrigins = getAllowedOrigins();
   realtime = new Server(httpServer, {
     path: '/api/socket.io',
     cors: { origin: allowedOrigins, credentials: true },
+    allowRequest(req, callback) {
+      if (
+        process.env.NODE_ENV === 'production' &&
+        req.headers['x-forwarded-proto']?.split(',')[0].trim() !== 'https'
+      ) {
+        callback('HTTPS_REQUIRED', false);
+        return;
+      }
+      callback(null, true);
+    },
   });
 
   realtime.use(async (socket, next) => {

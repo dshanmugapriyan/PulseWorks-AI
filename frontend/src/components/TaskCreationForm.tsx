@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AlertCircle, Plus, ShieldCheck, Sparkles, X } from 'lucide-react';
-import { appEnv } from '../config/env';
+import { apiUrl, appEnv } from '../config/env';
+import { parseApiJson } from '../lib/http';
 import type { TaskItem } from '../types/task';
 import {
   AGENT_PIPELINES,
@@ -181,12 +182,15 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
         };
       }
 
-      const response = await fetch('/api/tasks', {
+      const response = await fetch(apiUrl('/api/tasks'), {
         ...requestInit,
         method: 'POST',
         credentials: 'include',
       });
-      const responseBody = await response.json();
+      const responseBody = await parseApiJson<{ data?: TaskItem; error?: { message?: string } }>(
+        response,
+        'Unable to create the task.',
+      );
       if (!response.ok) {
         throw new Error(responseBody.error?.message ?? 'Unable to create the task.');
       }

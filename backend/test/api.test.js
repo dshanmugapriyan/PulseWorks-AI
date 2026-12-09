@@ -38,6 +38,33 @@ describe('API middleware', () => {
     expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
   });
 
+  it('rejects insecure production requests and serves HTTPS requests with HSTS', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const insecureResponse = await fetch(`${apiUrl}/api/auth/me`, {
+        headers: { 'X-Forwarded-Proto': 'http' },
+      });
+      const secureResponse = await fetch(`${apiUrl}/api/auth/me`, {
+        headers: { 'X-Forwarded-Proto': 'https' },
+      });
+      const healthResponse = await fetch(`${apiUrl}/api/health`, {
+        headers: { 'X-Forwarded-Proto': 'http' },
+      });
+
+      expect(insecureResponse.status).toBe(426);
+      await expect(insecureResponse.json()).resolves.toMatchObject({
+        error: { code: 'HTTPS_REQUIRED' },
+      });
+      expect(secureResponse.status).toBe(401);
+      expect(secureResponse.headers.get('strict-transport-security')).toBeTruthy();
+      expect(healthResponse.status).toBe(200);
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
+  });
+
   it('rejects unapproved origins and invalid JSON with explicit errors', async () => {
     const corsResponse = await fetch(`${apiUrl}/api/health`, {
       headers: { Origin: 'https://not-allowed.example' },
@@ -289,6 +316,42 @@ describe('API middleware', () => {
     const [, options] = providerFetch.mock.calls[0];
     expect(options.headers.Authorization).toBe('Bearer test-openai-key');
     expect(JSON.parse(options.body).model).toBe('gpt-4o-mini');
+  });
+
+  it('proxies task summaries to OpenRouter when its key is configured', async () => {
+    const userId = '507f1f77bcf86cd799439017';
+    const cookie = `pulseworks_session=${createSessionToken(userId)}`;
+    const apiFetch = globalThis.fetch;
+    const providerFetch = vi.fn(async () => new Response(
+      JSON.stringify({ choices: [{ message: { content: 'A concise task summary.' } }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter-key');
+    vi.stubEnv('OPENROUTER_MODEL', 'openai/gpt-4o-mini');
+    vi.stubGlobal('fetch', async (url, options) => {
+      if (url === 'https://openrouter.ai/api/v1/chat/completions') return providerFetch(url, options);
+      return apiFetch(url, options);
+    });
+    vi.spyOn(User, 'findById').mockResolvedValue({
+      _id: userId,
+      role: 'member',
+      isActive: true,
+    });
+
+    const response = await apiFetch(`${apiUrl}/api/ai/summarize-task`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Summarize telemetry',
+        description: 'Analyze hourly inference latency.',
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(providerFetch).toHaveBeenCalledOnce();
+    const [, options] = providerFetch.mock.calls[0];
+    expect(options.headers.Authorization).toBe('Bearer test-openrouter-key');
+    expect(JSON.parse(options.body).model).toBe('openai/gpt-4o-mini');
   });
 
   it('creates, lists, reads, updates, and deletes tasks through authenticated routes', async () => {

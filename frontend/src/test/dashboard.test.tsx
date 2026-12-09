@@ -314,6 +314,36 @@ describe('PulseWorks AI Dashboard', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows a clear API error and allows retry when the backend returns an empty 500 response', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/auth/me') {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.resolve(new Response('', { status: 500 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: null }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Unable to reach the PulseWorks API \(HTTP 500\)/i,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'PulseWorks AI' })).toBeInTheDocument();
+  });
+
   it('persists tasks without attachments and uses the API task ID', async () => {
     const user = userEvent.setup();
     const persistedTask = {

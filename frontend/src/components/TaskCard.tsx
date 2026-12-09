@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { apiUrl } from '../config/env';
+import { parseApiJson } from '../lib/http';
 import type { TaskItem, TaskPriority, TaskStatus } from '../types/task';
 
 interface TaskCardProps {
@@ -30,13 +32,16 @@ export function TaskCard({ task }: TaskCardProps) {
   const summarizeTask = async () => {
     setSummaryState({ status: 'loading' });
     try {
-      const response = await fetch('/api/ai/summarize-task', {
+      const response = await fetch(apiUrl('/api/ai/summarize-task'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: task.title, description: task.description }),
       });
-      const body = await response.json();
+      const body = await parseApiJson<{ data?: { summary?: string }; error?: { message?: string } }>(
+        response,
+        'Unable to summarize this task.',
+      );
       if (!response.ok) {
         throw new Error(body.error?.message ?? 'Unable to summarize this task.');
       }
