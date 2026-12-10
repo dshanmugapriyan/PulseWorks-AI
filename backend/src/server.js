@@ -14,6 +14,7 @@ assertAuthConfig();
 
 try {
   await mongoose.connect(mongoUri);
+  console.log('MongoDB connected successfully');
   const server = createServer(app);
   initializeRealtime(server);
   server.listen(port, () => {

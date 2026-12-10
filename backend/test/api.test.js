@@ -28,6 +28,17 @@ afterEach(() => {
 });
 
 describe('API middleware', () => {
+  it('returns backend and database connection status at /', async () => {
+    const response = await fetch(`${apiUrl}/`);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      service: 'PulseWorks AI API',
+      status: 'running',
+      database: expect.stringMatching(/^(connected|disconnected)$/),
+    });
+  });
+
   it('sets Helmet headers and allows the configured frontend origin', async () => {
     const response = await fetch(`${apiUrl}/api/health`, {
       headers: { Origin: 'http://localhost:5173' },

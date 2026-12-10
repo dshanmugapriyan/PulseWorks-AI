@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import mongoose from 'mongoose';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { getAllowedOrigins } from './config.js';
 import { taskRouter } from './routes/tasks.js';
@@ -44,8 +45,24 @@ app.use(
 );
 app.use(express.json({ limit: '100kb', strict: true }));
 
+app.get('/', (_req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
+  res.json({
+    service: 'PulseWorks AI API',
+    status: 'running',
+    database: dbConnected ? 'connected' : 'disconnected',
+    message: dbConnected
+      ? 'Backend is running and connected to MongoDB.'
+      : 'Backend is running, database is not connected.',
+  });
+});
+
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok' });
+  const dbConnected = mongoose.connection.readyState === 1;
+  res.json({
+    status: 'ok',
+    database: dbConnected ? 'connected' : 'disconnected',
+  });
 });
 app.use('/api/auth', authRouter);
 app.use('/api/ai', aiRouter);
