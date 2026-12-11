@@ -14,6 +14,9 @@ export interface TaskItem {
   maxTokens: number;
   dueDate: string;
   attachmentUrl?: string;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentKind?: 'image' | 'document';
   tags: string[];
   requireHumanApproval: boolean;
   progress: number;

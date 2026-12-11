@@ -121,6 +121,11 @@ export const summarizeTaskSchema = z.object({
   description: z.string().trim().min(1).max(2000),
 });
 
+export const askAttachmentSchema = z.object({
+  taskId: z.string().regex(/^[a-f\d]{24}$/i),
+  question: z.string().trim().min(3).max(1000),
+});
+
 export function validateCompleteTask(task) {
   return fullTaskSchema.safeParse(task);
 }

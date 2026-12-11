@@ -30,17 +30,24 @@ export function errorHandler(error, _req, res, next) {
 
   if (error.code === 'LIMIT_FILE_SIZE') {
     res.status(413).json({
-      error: { code: 'ATTACHMENT_TOO_LARGE', message: 'Image attachments must be 5 MB or smaller.' },
+      error: { code: 'ATTACHMENT_TOO_LARGE', message: 'Attachments must be 5 MB or smaller.' },
     });
     return;
   }
 
   if (error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE') {
-    res.status(400).json({ error: { code: 'INVALID_ATTACHMENT', message: 'Upload one image attachment at most.' } });
+    res.status(400).json({ error: { code: 'INVALID_ATTACHMENT', message: 'Upload one attachment at most.' } });
     return;
   }
 
-  if (error.code === 'INVALID_IMAGE_TYPE' || error.code === 'INVALID_IMAGE_CONTENT') {
+  if (
+    error.code === 'INVALID_IMAGE_TYPE' ||
+    error.code === 'INVALID_IMAGE_CONTENT' ||
+    error.code === 'INVALID_ATTACHMENT_TYPE' ||
+    error.code === 'INVALID_DOCUMENT_CONTENT' ||
+    error.code === 'UNSUPPORTED_DOCUMENT_TYPE' ||
+    error.code === 'EMPTY_DOCUMENT'
+  ) {
     res.status(400).json({ error: { code: error.code, message: error.message } });
     return;
   }
@@ -50,7 +57,12 @@ export function errorHandler(error, _req, res, next) {
     return;
   }
 
-  if (error.code === 'CLOUDINARY_NOT_CONFIGURED') {
+  if (
+    error.code === 'CLOUDINARY_NOT_CONFIGURED' ||
+    error.code === 'DOCUMENT_AI_NOT_CONFIGURED' ||
+    error.code === 'DOCUMENT_EMBEDDING_FAILED' ||
+    error.code === 'DOCUMENT_VECTOR_SEARCH_UNAVAILABLE'
+  ) {
     res.status(503).json({ error: { code: error.code, message: error.message } });
     return;
   }

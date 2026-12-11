@@ -30,6 +30,20 @@ const taskSchema = new mongoose.Schema(
         message: 'Task attachments must use a secure Cloudinary URL.',
       },
     },
+    attachmentName: { type: String, maxlength: 255 },
+    attachmentMimeType: {
+      type: String,
+      enum: [
+        'image/jpeg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'application/pdf',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'text/plain',
+      ],
+    },
+    attachmentKind: { type: String, enum: ['image', 'document'] },
     tags: {
       type: [{ type: String, trim: true, lowercase: true, minlength: 2, maxlength: 20 }],
       validate: [

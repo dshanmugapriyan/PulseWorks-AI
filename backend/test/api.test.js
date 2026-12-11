@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSessionToken } from '../src/auth.js';
+import { AttachmentChunk } from '../src/models/AttachmentChunk.js';
 import { Task } from '../src/models/Task.js';
 import { User } from '../src/models/User.js';
 
@@ -94,7 +95,7 @@ describe('API middleware', () => {
 
   });
 
-  it('rejects unsupported, invalid, and oversized task image attachments', async () => {
+  it('rejects unsupported, invalid, and oversized task attachments', async () => {
     vi.spyOn(User, 'findById').mockResolvedValue({
       _id: '507f1f77bcf86cd799439011',
       name: 'API test member',
@@ -125,7 +126,7 @@ describe('API middleware', () => {
       });
     };
 
-    const unsupported = await submit(new Blob(['not an image'], { type: 'application/pdf' }), 'file.pdf');
+    const unsupported = await submit(new Blob(['not supported'], { type: 'application/zip' }), 'file.zip');
     const invalidContent = await submit(new Blob(['not an image'], { type: 'image/png' }), 'file.png');
     const oversized = await submit(
       new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: 'image/png' }),
@@ -134,7 +135,7 @@ describe('API middleware', () => {
 
     expect(unsupported.status).toBe(400);
     await expect(unsupported.json()).resolves.toMatchObject({
-      error: { code: 'INVALID_IMAGE_TYPE' },
+      error: { code: 'INVALID_ATTACHMENT_TYPE' },
     });
     expect(invalidContent.status).toBe(400);
     await expect(invalidContent.json()).resolves.toMatchObject({
@@ -243,6 +244,12 @@ describe('API middleware', () => {
       body: JSON.stringify({ title: 'Summarize task', description: 'A task description to summarize.' }),
     });
     expect(unauthenticatedSummary.status).toBe(401);
+    const unauthenticatedAttachmentQuestion = await fetch(`${apiUrl}/api/ai/ask-attachment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId: '507f1f77bcf86cd799439011', question: 'What is in this document?' }),
+    });
+    expect(unauthenticatedAttachmentQuestion.status).toBe(401);
 
     const findUserSpy = vi.spyOn(User, 'findById');
     findUserSpy
@@ -256,6 +263,7 @@ describe('API middleware', () => {
         role: 'admin',
         isActive: true,
       });
+
     const cookie = `pulseworks_session=${createSessionToken('507f1f77bcf86cd799439011')}`;
     const memberResponse = await fetch(`${apiUrl}/api/users`, { headers: { Cookie: cookie } });
     expect(memberResponse.status).toBe(403);
@@ -275,6 +283,148 @@ describe('API middleware', () => {
     const adminResponse = await fetch(`${apiUrl}/api/users`, { headers: { Cookie: cookie } });
     expect(adminResponse.status).toBe(200);
     await expect(adminResponse.json()).resolves.toEqual({ data: [] });
+  });
+
+  it('answers attachment questions using MongoDB vector search sources', async () => {
+    const userId = '507f1f77bcf86cd799439019';
+    const taskId = '507f1f77bcf86cd799439020';
+    const cookie = `pulseworks_session=${createSessionToken(userId)}`;
+    const apiFetch = globalThis.fetch;
+    const providerFetch = vi.fn(async (url) => new Response(
+      JSON.stringify(url.endsWith('/embeddings')
+        ? { data: [{ embedding: Array(1536).fill(0.1) }] }
+        : { choices: [{ message: { content: 'The policy requires approval. [Source 1]' } }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+    vi.stubEnv('OPENAI_API_KEY', 'test-openai-key');
+    vi.stubGlobal('fetch', async (url, options) => {
+      if (url === 'https://api.openai.com/v1/embeddings' || url === 'https://api.openai.com/v1/chat/completions') {
+        return providerFetch(url, options);
+      }
+      return apiFetch(url, options);
+    });
+    vi.spyOn(User, 'findById').mockResolvedValue({
+      _id: userId,
+      role: 'member',
+      isActive: true,
+    });
+    vi.spyOn(Task, 'findById').mockReturnValue({
+      lean: async () => ({ _id: taskId, attachmentKind: 'document' }),
+    });
+    const vectorSearch = vi.spyOn(AttachmentChunk, 'aggregate').mockResolvedValue([
+      { chunkIndex: 2, content: 'Critical changes require human approval.' },
+    ]);
+
+    const response = await apiFetch(`${apiUrl}/api/ai/ask-attachment`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId, question: 'What requires approval?' }),
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      data: {
+        answer: 'The policy requires approval. [Source 1]',
+        sources: [{ id: 1, chunk: 3, excerpt: 'Critical changes require human approval.' }],
+      },
+    });
+    expect(vectorSearch).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({
+        $vectorSearch: expect.objectContaining({ path: 'embedding', queryVector: Array(1536).fill(0.1) }),
+      }),
+    ]));
+    expect(providerFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects attachment questions on tasks without a document attachment and supports Pinecone', async () => {
+    const userId = '507f1f77bcf86cd799439019';
+    const taskId = '507f1f77bcf86cd799439021';
+    const cookie = `pulseworks_session=${createSessionToken(userId)}`;
+    const apiFetch = globalThis.fetch;
+
+    vi.spyOn(User, 'findById').mockResolvedValue({
+      _id: userId,
+      role: 'member',
+      isActive: true,
+    });
+    vi.spyOn(Task, 'findById')
+      .mockReturnValueOnce({
+        lean: async () => ({ _id: taskId, attachmentKind: 'image' }),
+      })
+      .mockReturnValueOnce({
+        lean: async () => ({ _id: taskId, attachmentKind: 'document' }),
+      });
+
+    const imageTaskResponse = await apiFetch(`${apiUrl}/api/ai/ask-attachment`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId, question: 'What is inside this attachment?' }),
+    });
+    expect(imageTaskResponse.status).toBe(400);
+    await expect(imageTaskResponse.json()).resolves.toMatchObject({
+      error: { code: 'DOCUMENT_ATTACHMENT_REQUIRED' },
+    });
+
+    const previousEnv = {
+      VECTOR_DB_PROVIDER: process.env.VECTOR_DB_PROVIDER,
+      PINECONE_API_KEY: process.env.PINECONE_API_KEY,
+      PINECONE_INDEX_HOST: process.env.PINECONE_INDEX_HOST,
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    };
+    process.env.VECTOR_DB_PROVIDER = 'pinecone';
+    process.env.PINECONE_API_KEY = 'pcsk_test_key';
+    process.env.PINECONE_INDEX_HOST = 'https://pulseworks-test.svc.aped-1234.pinecone.io';
+    process.env.OPENAI_API_KEY = 'test-openai-key';
+
+    try {
+      vi.stubGlobal('fetch', async (url, options) => {
+        if (url === 'https://api.openai.com/v1/embeddings') {
+          return new Response(JSON.stringify({ data: [{ embedding: Array(1536).fill(0.2) }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://pulseworks-test.svc.aped-1234.pinecone.io/query') {
+          return new Response(
+            JSON.stringify({
+              matches: [
+                {
+                  id: `${taskId}:1`,
+                  score: 0.91,
+                  metadata: { taskId, chunkIndex: 1, content: 'SLA uptime target is 99.9%.' },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url === 'https://api.openai.com/v1/chat/completions') {
+          return new Response(
+            JSON.stringify({ choices: [{ message: { content: 'The SLA target is 99.9%. [Source 1]' } }] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return apiFetch(url, options);
+      });
+
+      const pineconeResponse = await apiFetch(`${apiUrl}/api/ai/ask-attachment`, {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId, question: 'What is the SLA uptime target?' }),
+      });
+      expect(pineconeResponse.status).toBe(200);
+      await expect(pineconeResponse.json()).resolves.toEqual({
+        data: {
+          answer: 'The SLA target is 99.9%. [Source 1]',
+          sources: [{ id: 1, chunk: 2, excerpt: 'SLA uptime target is 99.9%.' }],
+        },
+      });
+    } finally {
+      for (const [key, value] of Object.entries(previousEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 
   it('proxies task summaries and enforces a per-user request limit', async () => {
@@ -410,6 +560,7 @@ describe('API middleware', () => {
       .mockResolvedValueOnce(task)
       .mockResolvedValueOnce(mutableTask);
     vi.spyOn(Task, 'findByIdAndDelete').mockResolvedValue(task);
+    vi.spyOn(AttachmentChunk, 'deleteMany').mockResolvedValue({ deletedCount: 0 });
 
     const headers = { Cookie: cookie, 'Content-Type': 'application/json' };
     const createResponse = await fetch(`${apiUrl}/api/tasks`, {

@@ -24,7 +24,15 @@ interface TaskCreationFormProps {
 
 const TOKEN_PRESETS = [4096, 16384, 32768, 65536, 128000] as const;
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
-const ALLOWED_ATTACHMENT_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const ALLOWED_ATTACHMENT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+];
 
 function createInitialDraft(): TaskCreationInput {
   return {
@@ -556,12 +564,12 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
 
           <div>
             <label htmlFor="task-attachment" className="mb-1.5 block text-sm font-medium text-slate-200">
-              Image attachment <span className="text-xs font-normal text-slate-400">(optional, max 5 MB)</span>
+              Attachment <span className="text-xs font-normal text-slate-400">(optional, max 5 MB)</span>
             </label>
             <input
               id="task-attachment"
               type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
               aria-describedby={attachmentError ? 'task-attachment-error' : 'task-attachment-help'}
               onChange={(event) => {
                 const file = event.target.files?.[0] ?? null;
@@ -569,13 +577,13 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
                 setSubmitError(null);
                 if (file && !ALLOWED_ATTACHMENT_TYPES.includes(file.type)) {
                   setAttachment(null);
-                  setAttachmentError('Choose a JPEG, PNG, GIF, or WebP image.');
+                  setAttachmentError('Choose a JPEG, PNG, GIF, WebP, PDF, DOCX, or TXT file.');
                   event.target.value = '';
                   return;
                 }
                 if (file && file.size > MAX_ATTACHMENT_SIZE) {
                   setAttachment(null);
-                  setAttachmentError('Image attachments must be 5 MB or smaller.');
+                  setAttachmentError('Attachments must be 5 MB or smaller.');
                   event.target.value = '';
                   return;
                 }
@@ -584,7 +592,7 @@ export function TaskCreationForm({ open, onClose, onCreateTask }: TaskCreationFo
               className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-medium file:text-slate-200 hover:file:bg-slate-700"
             />
             <p id="task-attachment-help" className="mt-1.5 text-xs text-slate-500">
-              Stored securely in Cloudinary; the HTTPS image URL is saved with the task.
+              Images and PDF, DOCX, or TXT documents are stored securely. Document text is indexed for questions.
             </p>
             {attachment && <p className="mt-1 text-xs text-cyan-300">{attachment.name}</p>}
             {attachmentError && (

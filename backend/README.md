@@ -22,16 +22,34 @@ Sessions use signed HS256 JWTs in HttpOnly, SameSite=Strict cookies; production
 cookies are Secure. Passwords are stored as scrypt hashes. Keep the frontend
 and API same-site so browsers can send the strict session cookie.
 
-Task images are optional, limited to 5 MB, and accepted as JPEG, PNG, GIF, or
-WebP. Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and
-`CLOUDINARY_API_SECRET` on the backend. Attachment submissions are uploaded to
-Cloudinary over HTTPS, and the resulting secure URL is saved as `attachmentUrl`
-on the MongoDB task. To enable AI task summaries, configure
+Task attachments are optional, limited to 5 MB, and accepted as JPEG, PNG, GIF,
+WebP, PDF, DOCX, or TXT. Configure `CLOUDINARY_CLOUD_NAME`,
+`CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` on the backend. Attachments
+are uploaded to Cloudinary over HTTPS, and the resulting secure URL is saved as
+`attachmentUrl` on the MongoDB task. Document text is extracted, chunked, and
+embedded using `text-embedding-3-small` via `OPENAI_API_KEY` (configurable with
+`OPENAI_EMBEDDING_MODEL`) or `OPENROUTER_API_KEY` (configurable with
+`OPENROUTER_EMBEDDING_MODEL`). For AI summaries and document answers, configure
 `OPENROUTER_API_KEY` (defaults to `openai/gpt-4o-mini`) or `OPENAI_API_KEY`
-(defaults to `gpt-4o-mini`) on the backend. `OPENROUTER_MODEL` and
-`OPENAI_MODEL` optionally select their provider's model. The API proxies
-summary requests without exposing provider keys to the browser. The Vite
-development server proxies `/api` to port 3001.
+(defaults to `gpt-4o-mini`). `OPENROUTER_MODEL` and `OPENAI_MODEL` optionally
+select their provider's chat model. The API proxies AI requests without exposing
+provider keys to the browser.
+
+Vector storage supports **MongoDB Vector DB** (default) and **Pinecone**:
+- **MongoDB**: Chunks and embeddings are stored in the `attachmentchunks`
+  collection. On MongoDB Atlas, create a Vector Search index named
+  `attachment_vector_index` (`MONGODB_VECTOR_INDEX` overrides the name) with
+  `embedding` as a 1536-dimensional cosine vector field (`EMBEDDING_DIMENSIONS`
+  overrides the dimension count) and `taskId` as an ObjectId filter field. On
+  local MongoDB instances without `$vectorSearch`, search automatically falls
+  back to cosine similarity over the task's stored chunks.
+- **Pinecone**: Set `VECTOR_DB_PROVIDER=pinecone` (or provide both
+  `PINECONE_API_KEY` and `PINECONE_INDEX_HOST`, plus optional
+  `PINECONE_NAMESPACE`, defaulting to `attachments`).
+
+Users can ask questions from document attachments on task cards; answers are
+grounded in retrieved document excerpts and include source section references.
+The Vite development server proxies `/api` to port 3001.
 
 For production deployment on Vercel, Render, and MongoDB Atlas, follow
 [`../DEPLOYMENT.md`](../DEPLOYMENT.md). Production requires `CORS_ORIGINS` to
@@ -56,6 +74,7 @@ per connection every 10 seconds.
 - `GET|POST /api/tasks`
 - `GET|PATCH|DELETE /api/tasks/:id`
 - `POST /api/ai/summarize-task`
+- `POST /api/ai/ask-attachment`
 - `GET|POST /api/users`
 - `GET|PATCH|DELETE /api/users/:id`
 
@@ -63,7 +82,7 @@ List routes return at most 100 records. Task list requests may filter by
 `status` and `category`. Unknown request fields are stripped by validation
 schemas; response serializers expose only the public fields. Registration
 always creates a member account and requires a 12-character minimum password.
-All task and AI endpoints require an active session. AI summaries are limited
+All task and AI endpoints require an active session. AI requests are limited
 to 10 requests per authenticated user per minute; requests that exceed the
 limit receive HTTP 429 and a `Retry-After` header. This in-memory limit is
 per API process; multi-instance deployments should use a shared rate-limit
